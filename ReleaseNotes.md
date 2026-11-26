@@ -1,5 +1,29 @@
 # Release Notes
 
+## [2.2.13] - 2026-11-26 - Strictly Enforced Dropdown Interval Auto-Rotation Release
+
+### 🚀 Highlights & Engineering Advancements
+- **⏱️ Strictly Enforced Dropdown Interval Auto-Rotation**:
+  - **Eliminated Premature Timer Resets in `ConfirmLiveConnected`**: Previously, every client request passing through `ProxyEngine.cs`, `VirtualBridgeServer.cs`, `LinuxProxyEngine.cs`, and `MacProxyEngine.cs` called `ConfirmLiveConnected(proxy)`. This method unconditionally updated `_lastTimedRotation = DateTime.UtcNow` and invoked `OnTimedRotation`, which continuously reset the countdown timer back to the full interval on every single request or HTTP chunk. Under continuous browsing or downloading, the timer never reached 0. Fixed across Windows, Linux, and macOS by making `ConfirmLiveConnected` idempotent: `_lastTimedRotation` is now only reset when an actual new proxy is connected (`isNewConnection == true`).
+  - **Default Strategy Enforced as `TimeBasedInterval`**: Fixed an issue where `RotatingProxyConfigModel.Strategy` previously defaulted to `RoundRobin` (per-request rotation on every single socket). The default strategy is now strictly set to `RotationStrategy.TimeBasedInterval` and `SelectedRotationStrategy = "Time-Based Interval (Scheduled)"` across all platforms (Windows, Linux, macOS).
+  - **MainViewModel Strategy & Dropdown Synchronization**:
+    - Added `"Time-Based Interval (Scheduled)"` as the primary and default entry in `MainViewModel.RotationStrategies`.
+    - Selecting any interval from the Interval Dropdown (10s, 15s, 30s, 45s, 1 min, 1.5 min, 2 min, 3 min, 5 min, 10 min, 15 min, 30 min, 45 min, 1 hour, 1.5 hours, 2 hours) now automatically enforces `Config.RotatingProxy.Strategy = RotationStrategy.TimeBasedInterval`, synchronizes `SelectedRotationStrategy`, and invokes `ResetIntervalTimer()`.
+    - Added `ResetIntervalTimer()` across `RotatingProxyRouter`, `LinuxRotatingProxyRouter`, and `MacRotatingProxyRouter` to cleanly re-anchor the interval timer under `_timeRotationLock` whenever the user switches intervals.
+  - **Web SPA API Synchronization**: In `EmbeddedDashboardServer.cs` (Linux and macOS), when `rotationIntervalSeconds` is posted from the frontend interval dropdown, the server immediately sets `Strategy = RotationStrategy.TimeBasedInterval` and calls `ResetIntervalTimer()`.
+  - **Stabilized In-Flight Proxy Engine Sockets**:
+    - In `ProxyEngine.cs`, `VirtualBridgeServer.cs`, `LinuxProxyEngine.cs`, and `MacProxyEngine.cs`, when `Strategy == RotationStrategy.TimeBasedInterval`, outbound requests strictly stick to `activeProxy` without cycling round-robin through other candidates on per-request errors.
+    - If an individual target site times out or rejects a connection, the engine records `proxy.Failures++` instead of evicting the active proxy from the router pool (`MarkUnavailable`), preventing premature mid-interval rotations.
+    - Upstream socket connect timeout increased from 2500ms to 5000ms.
+- **🧪 Comprehensive Automated Verification**:
+  - Expanded Test 12 in `App.xaml.cs` (`--verify-rotator`) and updated `--verify-persistence` on Linux and macOS to verify:
+    1. In-flight requests through `ConfirmLiveConnected` preserve the countdown timer without resetting.
+    2. `ResetIntervalTimer()` smoothly re-anchors the countdown to the newly selected dropdown interval.
+    3. Auto-rotation triggers strictly at the expiration of the set interval.
+  - All test suites passed with **100% SUCCESS** across Windows, Linux, and macOS.
+
+---
+
 ## [2.2.12] - 2026-11-26 - Comprehensive Zero IP Leakage Guard & Connection Enforcement Release
 
 ### 🚀 Highlights & Engineering Advancements

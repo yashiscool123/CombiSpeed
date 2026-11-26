@@ -79,7 +79,7 @@ public class RotatingProxyConfigModel
     public bool RouteBondedTrafficThroughRotator { get; set; } = false;
     public bool AutoRotateEnabled { get; set; } = true;
     public bool CombineAdaptersWithProxy { get; set; } = true;
-    public RotationStrategy Strategy { get; set; } = RotationStrategy.RoundRobin;
+    public RotationStrategy Strategy { get; set; } = RotationStrategy.TimeBasedInterval;
     public int StickySessionMinutes { get; set; } = 5;
     public bool StrictAnonymity { get; set; } = false;
     public int MaxTimeoutMs { get; set; } = 2500;
@@ -474,7 +474,7 @@ public class PersistedProxyStateModel
     // Rotator Pipeline Settings
     public bool RouteBondedTrafficThroughRotator { get; set; } = false;
     public int RotationIntervalSeconds { get; set; } = 30;
-    public string SelectedRotationStrategy { get; set; } = "Round Robin (Per-Request)";
+    public string SelectedRotationStrategy { get; set; } = "Time-Based Interval (Scheduled)";
 
     // Persistent Proxy Repository Sources
     public List<string> RepositorySources { get; set; } = new();

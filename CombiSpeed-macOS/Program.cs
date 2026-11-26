@@ -216,6 +216,18 @@ public class Program
                     var ensuredProxy = leakRouter.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
                     if (ensuredProxy == null || ensuredProxy.Endpoint != pR1.Endpoint) throw new Exception("EnsureLiveConnectedAsync failed to return active proxy!");
 
+                    // Verify in-flight requests do not reset countdown timer
+                    int remBefore = leakRouter.SecondsUntilNextRotation;
+                    Thread.Sleep(1100);
+                    leakRouter.ConfirmLiveConnected(pR1);
+                    int remAfter = leakRouter.SecondsUntilNextRotation;
+                    if (remAfter >= remBefore) throw new Exception("ConfirmLiveConnected illegally reset countdown timer!");
+
+                    // Verify ResetIntervalTimer re-anchors countdown
+                    leakRouter.ResetIntervalTimer();
+                    if (leakRouter.SecondsUntilNextRotation < 38 || leakRouter.SecondsUntilNextRotation > 40)
+                        throw new Exception("ResetIntervalTimer failed to re-anchor countdown!");
+
                     using var valEmpty = new MacProxyValidator();
                     var leakRouterEmpty = new MacRotatingProxyRouter(valEmpty, new RotatingProxyConfigModel { Strategy = RotationStrategy.TimeBasedInterval, RouteBondedTrafficThroughRotator = true }, new MacLoadBalancer());
                     var emptyResult = leakRouterEmpty.EnsureLiveConnectedAsync().GetAwaiter().GetResult();

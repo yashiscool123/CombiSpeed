@@ -570,3 +570,15 @@
 - [x] Increment semantic version to 2.2.12 and versionCode to 39 across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
 - [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.12-win-x64.zip`, `CombiSpeed-v2.2.12-linux-x64.zip`, `CombiSpeed-v2.2.12-macos-x64.zip`) under `publish/`.
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## [Milestone 41] - Strictly Enforced Dropdown Interval Auto-Rotation (v2.2.13)
+- [x] Make `ConfirmLiveConnected` idempotent across `RotatingProxyRouter.cs`, `LinuxRotatingProxyRouter.cs`, and `MacRotatingProxyRouter.cs`: only reset `_lastTimedRotation = DateTime.UtcNow` when `isNewConnection == true`, preventing in-flight traffic from continuously resetting the countdown timer.
+- [x] Set default rotation strategy to `RotationStrategy.TimeBasedInterval` and default UI strategy to `"Time-Based Interval (Scheduled)"` in `HarvestedProxyModel.cs` across Windows, Linux, and macOS.
+- [x] Add `"Time-Based Interval (Scheduled)"` as default in `MainViewModel.RotationStrategies` and synchronize `SelectedRotationStrategy` and `RotationIntervalSeconds` with `ResetIntervalTimer()`.
+- [x] Add `ResetIntervalTimer()` across all platform routers to re-anchor the interval timer under `_timeRotationLock` upon interval selection.
+- [x] Update `EmbeddedDashboardServer.cs` in Linux and macOS to set `TimeBasedInterval` and call `ResetIntervalTimer()` on interval selection.
+- [x] Harden `ProxyEngine.cs`, `VirtualBridgeServer.cs`, `LinuxProxyEngine.cs`, and `MacProxyEngine.cs` under `TimeBasedInterval` to stick strictly to `activeProxy` without cycling round-robin or evicting candidate upon per-request timeout.
+- [x] Expand Test 12 in `App.xaml.cs` `--verify-rotator` self-test suite and update `--verify-persistence` across Windows, Linux, and macOS (100% PASS).
+- [x] Increment semantic version to 2.2.13 and versionCode to 40 across all platform definitions (`version.json`, `.csproj`, `Install-CombiSpeed.bat`).
+- [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.13-win-x64.zip`, `CombiSpeed-v2.2.13-linux-x64.zip`, `CombiSpeed-v2.2.13-macos-x64.zip`) under `publish/`.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).

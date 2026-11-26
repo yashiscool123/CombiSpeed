@@ -1,8 +1,8 @@
 {
   "$schema": "./version.schema.json",
-  "version": "2.2.12",
-  "versionCode": 39,
-  "releaseName": "CombiSpeed v2.2.12 - Comprehensive Zero IP Leakage Guard & Connection Enforcement Release",
+  "version": "2.2.13",
+  "versionCode": 40,
+  "releaseName": "CombiSpeed v2.2.13 - Strictly Enforced Dropdown Interval Auto-Rotation Release",
   "minWindowsVersion": "10.0.17763.0",
   "dotnetVersion": "8.0",
   "releaseDate": "2026-11-26"

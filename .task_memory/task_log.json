@@ -830,6 +830,30 @@
                     "progress": "Task completed successfully."
                 }
             ]
+        },
+        {
+            "taskId": "TASK-2026-042",
+            "userQuery": "Ensure that auto rotate happens only at the set intervals as selected in the interval drop down.",
+            "status": "completed",
+            "createdAt": "2026-11-26T21:45:26+05:30",
+            "updatedAt": "2026-11-26T22:02:00+05:30",
+            "progress": "Delivered Milestone 41: Strictly Enforced Dropdown Interval Auto-Rotation across Windows, Linux, and macOS. Made ConfirmLiveConnected idempotent so in-flight requests do not continuously reset _lastTimedRotation during active traffic; updated default Strategy to TimeBasedInterval across all platforms; synchronized MainViewModel.SelectedRotationStrategy and dropdown selection with ResetIntervalTimer(); updated EmbeddedDashboardServer.cs in Linux and macOS; hardened ProxyEngine.cs, VirtualBridgeServer.cs, LinuxProxyEngine.cs, and MacProxyEngine.cs to stick to activeProxy without mid-interval candidate eviction on target-level errors; expanded Test 12 in App.xaml.cs and updated persistence tests on Linux and macOS (100% PASS); incremented version to 2.2.13 (Build 40); published release zip packages under publish/.",
+            "checkpoints": [
+                {
+                    "checkpointId": "CP-4201",
+                    "timestamp": "2026-11-26T21:46:00+05:30",
+                    "inputs": "Investigate root cause of auto-rotation not respecting set interval dropdown.",
+                    "outputs": "Identified ConfirmLiveConnected per-request reset of _lastTimedRotation, default strategy RoundRobin causing per-request cycling, missing TimeBasedInterval in MainViewModel, and target-level error eviction.",
+                    "progress": "Root cause mapped and remediation planned."
+                },
+                {
+                    "checkpointId": "CP-4202",
+                    "timestamp": "2026-11-26T22:02:00+05:30",
+                    "inputs": "Implemented idempotence, strategy defaults, timer resets, proxy engine stability, updated test suites, packaging, and documentation.",
+                    "outputs": "Patched RotatingProxyRouter, LinuxRotatingProxyRouter, MacRotatingProxyRouter, HarvestedProxyModel across all platforms, MainViewModel, EmbeddedDashboardServer, ProxyEngine, VirtualBridgeServer, LinuxProxyEngine, MacProxyEngine, App.xaml.cs, Program.cs; verified 100% test pass; published v2.2.13 packages.",
+                    "progress": "Milestone 41 completed successfully."
+                }
+            ]
         }
     ]
 }

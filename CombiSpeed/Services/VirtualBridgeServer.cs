@@ -267,12 +267,15 @@ public class VirtualBridgeServer : IDisposable
                         return;
                     }
 
-                    int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                    bool isTimedStrategy = CurrentConfig?.RotatingProxy?.Strategy == RotationStrategy.TimeBasedInterval;
+                    int maxAttempts = isTimedStrategy ? 1 : Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                     bool connected = false;
 
                     for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
-                        var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientIp) ?? activeProxy;
+                        var proxy = (isTimedStrategy && activeProxy != null)
+                            ? activeProxy
+                            : (RotatingRouter?.SelectUpstreamProxy(targetHost, clientIp) ?? activeProxy);
                         if (proxy == null) break;
 
                         using var attemptSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
@@ -280,7 +283,7 @@ public class VirtualBridgeServer : IDisposable
 
                         try
                         {
-                            using var connectCts = new CancellationTokenSource(2500);
+                            using var connectCts = new CancellationTokenSource(5000);
                             await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
                             using var targetStream = new NetworkStream(attemptSocket, ownsSocket: false);
 
@@ -315,12 +318,14 @@ public class VirtualBridgeServer : IDisposable
                             }
                             else
                             {
-                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                if (isTimedStrategy) proxy.Failures++;
+                                else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                             }
                         }
                         catch
                         {
-                            RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                            if (isTimedStrategy) proxy.Failures++;
+                            else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                         }
                     }
 

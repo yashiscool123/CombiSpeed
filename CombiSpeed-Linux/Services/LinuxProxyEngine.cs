@@ -174,19 +174,22 @@ public class LinuxProxyEngine
                             return;
                         }
 
-                        int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                        bool isTimedStrategy = _config?.RotatingProxy?.Strategy == RotationStrategy.TimeBasedInterval;
+                        int maxAttempts = isTimedStrategy ? 1 : Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                         bool connected = false;
 
                         for (int attempt = 0; attempt < maxAttempts; attempt++)
                         {
-                            var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy;
+                            var proxy = (isTimedStrategy && activeProxy != null)
+                                ? activeProxy
+                                : (RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy);
                             if (proxy == null) break;
 
                             using var attemptSocket = CreateBoundSocket(adapter);
                             try
                             {
                                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                                connectCts.CancelAfter(2500);
+                                connectCts.CancelAfter(5000);
                                 await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
                                 using var remoteStream = new NetworkStream(attemptSocket, true);
                                 bool tunnelOk = await EstablishUpstreamProxyTunnelAsync(remoteStream, proxy, targetHost, targetPort, connectCts.Token);
@@ -202,12 +205,14 @@ public class LinuxProxyEngine
                                 }
                                 else
                                 {
-                                    RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                    if (isTimedStrategy) proxy.Failures++;
+                                    else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                                 }
                             }
                             catch
                             {
-                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                if (isTimedStrategy) proxy.Failures++;
+                                else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                             }
                         }
 
@@ -259,19 +264,22 @@ public class LinuxProxyEngine
                             return;
                         }
 
-                        int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                        bool isTimedStrategy = _config?.RotatingProxy?.Strategy == RotationStrategy.TimeBasedInterval;
+                        int maxAttempts = isTimedStrategy ? 1 : Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                         bool connected = false;
 
                         for (int attempt = 0; attempt < maxAttempts; attempt++)
                         {
-                            var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, client.Client.RemoteEndPoint?.ToString() ?? "") ?? activeProxy;
+                            var proxy = (isTimedStrategy && activeProxy != null)
+                                ? activeProxy
+                                : (RotatingRouter?.SelectUpstreamProxy(targetHost, client.Client.RemoteEndPoint?.ToString() ?? "") ?? activeProxy);
                             if (proxy == null) break;
 
                             using var attemptSocket = CreateBoundSocket(adapter);
                             try
                             {
                                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                                connectCts.CancelAfter(2500);
+                                connectCts.CancelAfter(5000);
                                 await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
                                 using var remoteStream = new NetworkStream(attemptSocket, true);
                                 bool tunnelOk = await EstablishUpstreamProxyTunnelAsync(remoteStream, proxy, targetHost, targetPort, connectCts.Token);
@@ -286,12 +294,14 @@ public class LinuxProxyEngine
                                 }
                                 else
                                 {
-                                    RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                    if (isTimedStrategy) proxy.Failures++;
+                                    else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                                 }
                             }
                             catch
                             {
-                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                if (isTimedStrategy) proxy.Failures++;
+                                else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                             }
                         }
 
@@ -408,19 +418,22 @@ public class LinuxProxyEngine
                         return;
                     }
 
-                    int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                    bool isTimedStrategy = _config?.RotatingProxy?.Strategy == RotationStrategy.TimeBasedInterval;
+                    int maxAttempts = isTimedStrategy ? 1 : Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                     bool connected = false;
 
                     for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
-                        var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy;
+                        var proxy = (isTimedStrategy && activeProxy != null)
+                            ? activeProxy
+                            : (RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy);
                         if (proxy == null) break;
 
                         using var attemptSocket = CreateBoundSocket(adapter);
                         try
                         {
                             using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                            connectCts.CancelAfter(2500);
+                            connectCts.CancelAfter(5000);
                             await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
                             using var remoteStream = new NetworkStream(attemptSocket, true);
                             bool tunnelOk = await EstablishUpstreamProxyTunnelAsync(remoteStream, proxy, targetHost, targetPort, connectCts.Token);
@@ -436,12 +449,14 @@ public class LinuxProxyEngine
                             }
                             else
                             {
-                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                if (isTimedStrategy) proxy.Failures++;
+                                else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                             }
                         }
                         catch
                         {
-                            RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                            if (isTimedStrategy) proxy.Failures++;
+                            else RotatingRouter?.MarkUnavailable(proxy.Endpoint);
                         }
                     }
 

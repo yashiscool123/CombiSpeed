@@ -1479,6 +1479,7 @@ public class MainViewModel : INotifyPropertyChanged
 
     public ObservableCollection<string> RotationStrategies { get; } = new()
     {
+        "Time-Based Interval (Scheduled)",
         "Round Robin (Per-Request)",
         "Sticky Domain (Host Affinity)",
         "Sticky Session (Duration)",
@@ -1486,7 +1487,7 @@ public class MainViewModel : INotifyPropertyChanged
         "Elite Anonymity Only"
     };
 
-    private string _selectedRotationStrategy = "Round Robin (Per-Request)";
+    private string _selectedRotationStrategy = "Time-Based Interval (Scheduled)";
     public string SelectedRotationStrategy
     {
         get => _selectedRotationStrategy;
@@ -1496,12 +1497,17 @@ public class MainViewModel : INotifyPropertyChanged
             {
                 Config.RotatingProxy.Strategy = value switch
                 {
+                    "Time-Based Interval (Scheduled)" => RotationStrategy.TimeBasedInterval,
                     "Sticky Domain (Host Affinity)" => RotationStrategy.StickyDomain,
                     "Sticky Session (Duration)" => RotationStrategy.StickySession,
                     "Lowest Latency (Fastest)" => RotationStrategy.LowestLatency,
                     "Elite Anonymity Only" => RotationStrategy.EliteOnly,
-                    _ => RotationStrategy.RoundRobin
+                    _ => RotationStrategy.TimeBasedInterval
                 };
+                if (Config.RotatingProxy.Strategy == RotationStrategy.TimeBasedInterval)
+                {
+                    _rotatingRouter?.ResetIntervalTimer();
+                }
                 _configStore.RequestAutoSave(Adapters, Config, ActiveProfileName);
             }
         }
@@ -2254,7 +2260,11 @@ public class MainViewModel : INotifyPropertyChanged
             if (Config.RotatingProxy.RotationIntervalSeconds != clamped)
             {
                 Config.RotatingProxy.RotationIntervalSeconds = clamped;
+                Config.RotatingProxy.Strategy = RotationStrategy.TimeBasedInterval;
+                _selectedRotationStrategy = "Time-Based Interval (Scheduled)";
+                OnPropertyChanged(nameof(SelectedRotationStrategy));
                 EnsureIntervalOptionExists(clamped);
+                _rotatingRouter?.ResetIntervalTimer();
                 OnPropertyChanged();
                 SaveCurrentCombinationImmediate();
                 RequestSaveProxyState();

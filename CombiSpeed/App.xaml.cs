@@ -1392,6 +1392,27 @@ public partial class App : Application
                         }
                         Log($" [PASS] Force rotation immediately switched active proxy: 127.0.0.1:18095 -> {rotated.Endpoint} and reset countdown ({rotRouter.SecondsUntilNextRotation}s).");
 
+                        // Phase 3.5: Verify traffic requests (ConfirmLiveConnected) do NOT reset countdown timer mid-interval
+                        int secondsRemainingBefore = rotRouter.SecondsUntilNextRotation;
+                        await Task.Delay(1100);
+                        rotRouter.ConfirmLiveConnected(rotated); // Simulated client web traffic
+                        int secondsRemainingAfter = rotRouter.SecondsUntilNextRotation;
+                        if (secondsRemainingAfter >= secondsRemainingBefore)
+                        {
+                            throw new Exception($"ConfirmLiveConnected illegally reset countdown timer! Before: {secondsRemainingBefore}s, After: {secondsRemainingAfter}s");
+                        }
+                        Log($" [PASS] In-flight client traffic (ConfirmLiveConnected) preserved countdown timer ({secondsRemainingBefore}s -> {secondsRemainingAfter}s) without resetting interval.");
+
+                        // Phase 3.6: Verify ResetIntervalTimer resets countdown cleanly upon dropdown interval selection
+                        rotCfg.RotationIntervalSeconds = 60;
+                        rotRouter.ResetIntervalTimer();
+                        int resetRemaining = rotRouter.SecondsUntilNextRotation;
+                        if (resetRemaining < 58 || resetRemaining > 60)
+                        {
+                            throw new Exception($"ResetIntervalTimer failed to reset countdown from newly configured interval (60s), got {resetRemaining}s");
+                        }
+                        Log($" [PASS] ResetIntervalTimer correctly re-anchored countdown to newly configured interval ({resetRemaining}s).");
+
                         // Phase 4: Zero leakage test - when candidates are dead or exhausted, EnsureLiveConnectedAsync returns null
                         using var emptyVal = new ProxyValidatorEngine();
                         var emptyRouter = new RotatingProxyRouter(emptyVal, rotCfg, new LoadBalancerEngine());

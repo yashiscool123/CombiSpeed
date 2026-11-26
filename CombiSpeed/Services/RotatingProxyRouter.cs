@@ -76,20 +76,46 @@ public class RotatingProxyRouter
 
     /// <summary>
     /// Confirms that a proxy is actively connected and tested with live internet, starting the rotation countdown timer.
+    /// Subsequent calls for the same active proxy update metrics without resetting the countdown timer.
     /// </summary>
     public void ConfirmLiveConnected(HarvestedProxyModel proxy)
     {
+        bool isNewConnection;
         lock (_timeRotationLock)
         {
-            _activeTimedProxy = proxy;
-            _lastTimedRotation = DateTime.UtcNow;
-            _isLiveConnected = true;
+            isNewConnection = _activeTimedProxy == null || 
+                              !_activeTimedProxy.Endpoint.Equals(proxy.Endpoint, StringComparison.OrdinalIgnoreCase) || 
+                              !_isLiveConnected;
+            if (isNewConnection)
+            {
+                _activeTimedProxy = proxy;
+                _lastTimedRotation = DateTime.UtcNow;
+                _isLiveConnected = true;
+            }
             proxy.IsHealthy = true;
             proxy.Failures = 0;
             proxy.Successes++;
         }
-        OnTimedRotation?.Invoke(proxy);
-        OnLog?.Invoke($"[Router] Live proxy connection confirmed with verified internet: {proxy.Endpoint} ({proxy.CountryCode} {proxy.FlagEmoji}). Rotation countdown started ({Math.Clamp(_config.RotationIntervalSeconds, 5, 7200)}s).");
+
+        if (isNewConnection)
+        {
+            OnTimedRotation?.Invoke(proxy);
+            OnLog?.Invoke($"[Router] Live proxy connection confirmed with verified internet: {proxy.Endpoint} ({proxy.CountryCode} {proxy.FlagEmoji}). Rotation countdown started ({Math.Clamp(_config.RotationIntervalSeconds, 5, 7200)}s).");
+        }
+    }
+
+    /// <summary>
+    /// Resets the interval countdown timer so the newly selected interval begins counting down from now.
+    /// </summary>
+    public void ResetIntervalTimer()
+    {
+        lock (_timeRotationLock)
+        {
+            if (_isLiveConnected && _activeTimedProxy != null)
+            {
+                _lastTimedRotation = DateTime.UtcNow;
+            }
+        }
     }
 
     /// <summary>
@@ -528,7 +554,7 @@ public class RotatingProxyRouter
         {
             lock (_timeRotationLock)
             {
-                if (_activeTimedProxy != null && _activeTimedProxy.IsHealthy && candidates.Contains(_activeTimedProxy))
+                if (_activeTimedProxy != null && _activeTimedProxy.IsHealthy)
                 {
                     return _activeTimedProxy;
                 }
