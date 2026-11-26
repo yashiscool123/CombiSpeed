@@ -398,6 +398,8 @@ public class MainViewModel : INotifyPropertyChanged
         _rotatingRouter = new RotatingProxyRouter(_proxyValidator, Config.RotatingProxy, _loadBalancer);
         _proxyEngine.RotatingRouter = _rotatingRouter;
         _proxyEngine.CurrentConfig = Config;
+        _virtualBridgeManager.RotatingRouter = _rotatingRouter;
+        _virtualBridgeManager.CurrentConfig = Config;
         _rotatingProxyServer = new RotatingProxyServer(Config.RotatingProxy, _rotatingRouter, () => _networkDetector.GetAllCached());
         _proxyScheduler = new ProxySchedulerService(_proxyHarvester, _proxyValidator, Config.RotatingProxy);
 
@@ -2172,6 +2174,29 @@ public class MainViewModel : INotifyPropertyChanged
     {
         try
         {
+            if (proxy == null && RouteBondedTrafficThroughRotator)
+            {
+                proxy = _rotatingRouter?.ActiveTimedProxy;
+                if (proxy == null)
+                {
+                    CurrentGeoLocation = new IpGeoLocationModel
+                    {
+                        InternetIp = "Awaiting Proxy Connection...",
+                        Country = "Secure Tunnel",
+                        CountryCode = "UN",
+                        Isp = "CombiSpeed Proxy Guard",
+                        City = "Protected"
+                    };
+                    OnPropertyChanged(nameof(CurrentIntranetIp));
+                    OnPropertyChanged(nameof(CurrentInternetIp));
+                    OnPropertyChanged(nameof(CurrentLocation));
+                    OnPropertyChanged(nameof(CurrentCountry));
+                    OnPropertyChanged(nameof(CurrentIsp));
+                    OnPropertyChanged(nameof(CurrentFlagEmoji));
+                    return;
+                }
+            }
+
             var loc = await GeoIpService.ResolveCurrentLocationAsync(Adapters, proxy: proxy, forceRefresh: forceRefresh);
             CurrentGeoLocation = loc;
             OnPropertyChanged(nameof(CurrentIntranetIp));

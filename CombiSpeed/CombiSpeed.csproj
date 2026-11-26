@@ -7,9 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>2.2.11</Version>
-    <AssemblyVersion>2.2.11.38</AssemblyVersion>
-    <FileVersion>2.2.11.38</FileVersion>
+    <Version>2.2.12</Version>
+    <AssemblyVersion>2.2.12.39</AssemblyVersion>
+    <FileVersion>2.2.12.39</FileVersion>
     <Product>CombiSpeed Multi-WAN Bandwidth Aggregator</Product>
     <Company>CombiSpeed</Company>
   </PropertyGroup>

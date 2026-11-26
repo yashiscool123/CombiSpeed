@@ -506,7 +506,7 @@ public class ProxyEngine : IDisposable
     }
     #endregion
 
-    private static async Task<bool> EstablishUpstreamProxyTunnelAsync(NetworkStream stream, HarvestedProxyModel proxy, string targetHost, int targetPort, CancellationToken token)
+    public static async Task<bool> EstablishUpstreamProxyTunnelAsync(NetworkStream stream, HarvestedProxyModel proxy, string targetHost, int targetPort, CancellationToken token)
     {
         try
         {
@@ -733,6 +733,17 @@ public class ProxyEngine : IDisposable
                             if (r <= 0) return;
                             readDummy += r;
                         }
+                    }
+
+                    // When RouteBondedTrafficThroughRotator is enabled, UDP ASSOCIATE cannot be securely tunneled through standard upstream proxies without leaking the real IP.
+                    // Strictly reject UDP ASSOCIATE with RFC 1928 error 0x07 (Command not supported) when rotating proxy is active.
+                    // Draining request bytes above guarantees a clean TCP FIN shutdown without unread buffer TCP RST packet.
+                    if (CurrentConfig?.RotatingProxy?.RouteBondedTrafficThroughRotator == true)
+                    {
+                        await clientStream.WriteAsync(new byte[] { 0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, token);
+                        await clientStream.FlushAsync(token);
+                        try { client.Client.Shutdown(SocketShutdown.Send); } catch { }
+                        return;
                     }
 
                     using var udpRelay = new Socks5UdpRelay(_loadBalancer, _getAdapters, RecordBytes, AddAuditLog, _throttler);

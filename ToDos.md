@@ -559,3 +559,14 @@
 - [x] Increment semantic version to 2.2.11 and versionCode to 38 across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
 - [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.11-win-x64.zip`, `CombiSpeed-v2.2.11-linux-x64.zip`, `CombiSpeed-v2.2.11-macos-x64.zip`) under `publish/`.
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## [Milestone 40] - Comprehensive Zero IP Leakage Guard & Connection Enforcement (v2.2.12)
+- [x] Eliminate SOCKS5 UDP Associate IP leak vector in `ProxyEngine.cs`: strictly reject `cmd == 0x03` with RFC 1928 `0x07 (Command not supported)` when `RouteBondedTrafficThroughRotator` is active, drain address bytes, and execute clean `Shutdown(SocketShutdown.Send)`.
+- [x] Harden `GeoIpService.cs`, `LinuxGeoIpService.cs`, and `MacGeoIpService.cs`: never fall back to direct `_httpClient` physical adapter query when an upstream proxy is specified or active, immediately returning safe proxy metadata.
+- [x] Gate in-flight GeoIP resolution in `MainViewModel.cs` and `/api/geoip` in `EmbeddedDashboardServer.cs` to shield original client IP with `"Awaiting Proxy Connection..."` before proxy is verified live.
+- [x] Integrate `RotatingRouter` and `CurrentConfig` into `VirtualBridgeServer.cs` and `VirtualBridgeManager.cs`: route virtual bridge traffic through upstream proxy tunnel when rotator is enabled and reject with HTTP 503 / SOCKS5 0x05 on unavailable proxies.
+- [x] Gate candidate selection in `RotatingProxyRouter.cs`, `LinuxRotatingProxyRouter.cs`, and `MacRotatingProxyRouter.cs` so unverified candidates are not assigned before completing 10s internet checks.
+- [x] Add Test 13 in `App.xaml.cs` `--verify-rotator` self-test suite and update `--verify-persistence` across Windows, Linux, and macOS (100% PASS).
+- [x] Increment semantic version to 2.2.12 and versionCode to 39 across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
+- [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.12-win-x64.zip`, `CombiSpeed-v2.2.12-linux-x64.zip`, `CombiSpeed-v2.2.12-macos-x64.zip`) under `publish/`.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).

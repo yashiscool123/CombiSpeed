@@ -225,7 +225,22 @@ public class EmbeddedDashboardServer
             else if (path == "/api/geoip")
             {
                 var activeProxy = _rotatingServer?.Router?.ActiveTimedProxy;
-                var loc = await LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, activeProxy);
+                IpGeoLocationModel loc;
+                if (_config.RotatingProxy.RouteBondedTrafficThroughRotator && activeProxy == null)
+                {
+                    loc = new IpGeoLocationModel
+                    {
+                        InternetIp = "Awaiting Proxy Connection...",
+                        Country = "Secure Tunnel",
+                        CountryCode = "UN",
+                        Isp = "CombiSpeed Proxy Guard",
+                        City = "Protected"
+                    };
+                }
+                else
+                {
+                    loc = await LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, activeProxy);
+                }
                 string json = JsonSerializer.Serialize(loc);
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
                 res.ContentType = "application/json";

@@ -1410,6 +1410,117 @@ public partial class App : Application
                     try { mockRot2.Stop(); } catch { }
                 }
 
+                // 13. Test Comprehensive Zero IP Leakage Guard across SOCKS5 UDP Associate, GeoIP Resolver, and Virtual Bridge
+                Log("[TEST 13/13] Testing Comprehensive Zero IP Leakage Guard across SOCKS5 UDP Associate, GeoIP Resolver, and Virtual Bridge...");
+                var leakTestConfig = new ProxyConfigModel
+                {
+                    HttpPort = 18101,
+                    SocksPort = 18102,
+                    VirtualBridgePort = 18103,
+                    RotatingProxy = new RotatingProxyConfigModel
+                    {
+                        Strategy = RotationStrategy.TimeBasedInterval,
+                        RouteBondedTrafficThroughRotator = true
+                    }
+                };
+                var leakTestAdapters = new List<NetworkAdapterModel>
+                {
+                    new NetworkAdapterModel { Id = "leak-nic-1", Address = "127.0.0.1", IsEnabled = true }
+                };
+
+                // Part A: Verify SOCKS5 UDP Associate is strictly rejected (RFC 1928 0x07) when RouteBondedTrafficThroughRotator == true
+                Task.Run(async () =>
+                {
+                    using var leakProxyEngine = new ProxyEngine(new LoadBalancerEngine(), () => leakTestAdapters);
+                    leakProxyEngine.CurrentConfig = leakTestConfig;
+                    await leakProxyEngine.StartAsync(leakTestConfig.HttpPort, leakTestConfig.SocksPort);
+
+                    try
+                    {
+                        using (var client = new TcpClient())
+                        {
+                            await client.ConnectAsync("127.0.0.1", leakTestConfig.SocksPort);
+                            using var stream = client.GetStream();
+
+                            // SOCKS5 greeting
+                            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 });
+                            byte[] greetingReply = new byte[2];
+                            int r = await stream.ReadAsync(greetingReply.AsMemory(0, 2));
+                            if (r < 2 || greetingReply[0] != 0x05 || greetingReply[1] != 0x00)
+                            {
+                                throw new Exception("SOCKS5 greeting failed!");
+                            }
+
+                            // SOCKS5 UDP ASSOCIATE request (cmd = 0x03)
+                            await stream.WriteAsync(new byte[] { 0x05, 0x03, 0x00, 0x01, 127, 0, 0, 1, 0x1F, 0x90 });
+                            byte[] udpReply = new byte[10];
+                            int rUdp = await stream.ReadAsync(udpReply.AsMemory(0, 10));
+                            if (rUdp < 2 || udpReply[0] != 0x05 || udpReply[1] != 0x07)
+                            {
+                                throw new Exception($"SOCKS5 UDP ASSOCIATE was not rejected with RFC 1928 0x07 error! Got: {udpReply[1]}");
+                            }
+                            Log(" [PASS] SOCKS5 UDP ASSOCIATE strictly rejected (0x07 Command not supported) when RouteBondedTrafficThroughRotator is enabled.");
+                        }
+                    }
+                    finally
+                    {
+                        await leakProxyEngine.StopAsync();
+                    }
+
+                    // Part B: Verify Safe GeoIP Resolver Shield (offline proxy returns metadata and does NOT query direct adapters)
+                    var offlineProxy = new HarvestedProxyModel { Host = "192.0.2.254", Port = 9999, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
+                    var geoShieldResult = await GeoIpService.ResolveCurrentLocationAsync(leakTestAdapters, proxy: offlineProxy, forceRefresh: true);
+                    if (geoShieldResult.InternetIp != "192.0.2.254")
+                    {
+                        throw new Exception($"GeoIP safe fallback failed! Expected proxy host 192.0.2.254, got {geoShieldResult.InternetIp}");
+                    }
+                    Log(" [PASS] GeoIP resolver with proxy never falls back to direct physical adapter.");
+
+                    // Part C: Verify SelectUpstreamProxy returns null when candidate pool is empty
+                    using (var valP = new ProxyValidatorEngine())
+                    {
+                        var testRouter = new RotatingProxyRouter(valP, leakTestConfig.RotatingProxy, new LoadBalancerEngine());
+                        var unverifiedSelected = testRouter.SelectUpstreamProxy();
+                        if (unverifiedSelected != null)
+                        {
+                            throw new Exception("SelectUpstreamProxy must return null when candidate pool is empty!");
+                        }
+                        Log(" [PASS] SelectUpstreamProxy returns null when candidate pool is empty, preventing fallback leaks.");
+                    }
+
+                    // Part D: Verify VirtualBridgeServer blocks direct adapter connection when RouteBondedTrafficThroughRotator is enabled and no proxies available
+                    using (var bridgeServer = new VirtualBridgeServer(new LoadBalancerEngine(), () => leakTestAdapters, new VirtualBridgeModel()))
+                    {
+                        bridgeServer.CurrentConfig = leakTestConfig;
+                        using var emptyVal2 = new ProxyValidatorEngine();
+                        bridgeServer.RotatingRouter = new RotatingProxyRouter(emptyVal2, leakTestConfig.RotatingProxy, new LoadBalancerEngine());
+                        await bridgeServer.StartAsync(leakTestConfig.VirtualBridgePort);
+
+                        try
+                        {
+                            using var client = new TcpClient();
+                            await client.ConnectAsync("127.0.0.1", leakTestConfig.VirtualBridgePort);
+                            using var stream = client.GetStream();
+
+                            byte[] req = System.Text.Encoding.ASCII.GetBytes("CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n");
+                            await stream.WriteAsync(req);
+
+                            byte[] resp = new byte[512];
+                            int r = await stream.ReadAsync(resp.AsMemory(0, resp.Length));
+                            string respStr = System.Text.Encoding.ASCII.GetString(resp, 0, r);
+                            if (!respStr.Contains("503 Service Unavailable"))
+                            {
+                                throw new Exception($"VirtualBridgeServer did not block unproxied connection with 503! Got: {respStr}");
+                            }
+                            Log(" [PASS] VirtualBridgeServer strictly blocked direct connection (HTTP 503) when rotating proxies were unavailable.");
+                        }
+                        finally
+                        {
+                            await bridgeServer.StopAsync();
+                        }
+                    }
+                }).GetAwaiter().GetResult();
+
                 Log("\n[ALL PASS] Rotating Proxy & Harvester Engine self-test PASSED with 100% SUCCESS!");
                 System.IO.File.WriteAllText("rotator_test.log", logSb.ToString());
                 Environment.Exit(0);

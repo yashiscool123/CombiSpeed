@@ -26,8 +26,23 @@ public static class LinuxGeoIpService
             return _cachedLocation;
         }
 
-        if (!await _resolveLock.WaitAsync(200, token))
+        if (!await _resolveLock.WaitAsync(5000, token))
         {
+            if (proxy != null)
+            {
+                var proxyFallback = new IpGeoLocationModel
+                {
+                    InternetIp = proxy.Host,
+                    Country = string.IsNullOrEmpty(proxy.CountryCode) ? "Proxy Tunnel" : proxy.CountryCode,
+                    CountryCode = string.IsNullOrEmpty(proxy.CountryCode) ? "UN" : proxy.CountryCode,
+                    FlagEmoji = proxy.FlagEmoji,
+                    City = "Proxy Node",
+                    Isp = $"{proxy.Protocol} Upstream",
+                    LastResolved = DateTime.Now
+                };
+                UpdateIntranetIp(proxyFallback, adapters);
+                return proxyFallback;
+            }
             UpdateIntranetIp(_cachedLocation, adapters);
             return _cachedLocation;
         }
@@ -65,7 +80,16 @@ public static class LinuxGeoIpService
                 }
                 catch
                 {
-                    clientToUse = _httpClient;
+                    // Never fall back to direct _httpClient when proxy is specified to prevent leaking client public IP
+                    result.InternetIp = proxy.Host;
+                    result.Country = string.IsNullOrEmpty(proxy.CountryCode) ? "Proxy Tunnel" : proxy.CountryCode;
+                    result.CountryCode = string.IsNullOrEmpty(proxy.CountryCode) ? "UN" : proxy.CountryCode;
+                    result.FlagEmoji = proxy.FlagEmoji;
+                    result.City = "Proxy Node";
+                    result.Isp = $"{proxy.Protocol} Upstream";
+                    result.LastResolved = DateTime.Now;
+                    _cachedLocation = result;
+                    return result;
                 }
             }
 

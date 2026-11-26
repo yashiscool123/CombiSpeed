@@ -13,6 +13,8 @@ public class VirtualBridgeManager : IDisposable
 
     public VirtualBridgeModel Model => _model;
     public VirtualBridgeServer? Server => _bridgeServer;
+    public RotatingProxyRouter? RotatingRouter { get; set; }
+    public ProxyConfigModel? CurrentConfig { get; set; }
 
     public bool EnableAuditLogging
     {
@@ -66,7 +68,9 @@ public class VirtualBridgeManager : IDisposable
         {
             _bridgeServer = new VirtualBridgeServer(lb, getAdapters, _model, throttler)
             {
-                EnableAuditLogging = _enableAuditLogging
+                EnableAuditLogging = _enableAuditLogging,
+                RotatingRouter = RotatingRouter,
+                CurrentConfig = CurrentConfig
             };
             _bridgeServer.OnAuditLog += log => OnAuditLog?.Invoke(log);
             await _bridgeServer.StartAsync(port);

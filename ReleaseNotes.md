@@ -1,5 +1,22 @@
 # Release Notes
 
+## [2.2.12] - 2026-11-26 - Comprehensive Zero IP Leakage Guard & Connection Enforcement Release
+
+### 🚀 Highlights & Engineering Advancements
+- **🛡️ Full-Spectrum Zero IP Leakage Guard across Protocols (`RouteBondedTrafficThroughRotator`)**:
+  - **SOCKS5 UDP Associate Leak Elimination**: In `ProxyEngine.cs`, when `RouteBondedTrafficThroughRotator` is active, SOCKS5 clients requesting `cmd == 0x03` (UDP ASSOCIATE) are strictly rejected with RFC 1928 error code `0x07 (Command not supported)`. SOCKS5 request header and address bytes are fully consumed and drained before closing the control stream with a graceful `Shutdown(SocketShutdown.Send)`, eliminating Winsock TCP RST anomalies and preventing direct unproxied UDP traffic leakage.
+  - **Safe GeoIP Fallback Shield**: Hardened `GeoIpService.cs`, `LinuxGeoIpService.cs`, and `MacGeoIpService.cs` so that whenever an upstream proxy is specified or active, the service NEVER falls back to querying direct physical network adapters (`_httpClient`) upon timeout or connection refusal. Instead, it immediately populates the location metadata using the active proxy's properties (`Host`, `CountryCode`, `FlagEmoji`, and protocol label).
+  - **Protected In-Flight GeoIP Gating**: In `MainViewModel.cs` (`ResolveGeoIpAsync`) and cross-platform REST API endpoints (`/api/geoip` in `EmbeddedDashboardServer.cs`), if `RouteBondedTrafficThroughRotator` is enabled but no proxy is actively connected yet, identity resolution is safely gated with a protected placeholder (`"Awaiting Proxy Connection..."`), completely shielding the user's real public IP address.
+  - **Virtual Bridge Tunnel Proxy Routing**: Added `RotatingRouter` and `CurrentConfig` integration to `VirtualBridgeServer.cs` and `VirtualBridgeManager.cs`. When `RouteBondedTrafficThroughRotator` is enabled, connections through the virtual bridge gateway (port 8443) are securely tunneled through the active rotating proxy via `ProxyEngine.EstablishUpstreamProxyTunnelAsync`. If no proxies are available, the bridge strictly returns HTTP 503 / SOCKS5 0x05 rather than falling back to unproxied physical adapter sockets.
+- **⚡ Strict Connection Enforcement on Rotation**:
+  - **Pre-Connection Verification Gating**: Gated candidate pool queries so that unverified candidates are not silently assigned before completing the 10-second internet reachability verification.
+  - **Thread-Safe Lock Extension**: Extended `_resolveLock` wait timeout in `GeoIpService` to 5000ms with instant fallback to proxy metadata upon lock contention.
+- **🧪 Automated Verification Suite (Test 13)**:
+  - Added Test 13 in `App.xaml.cs` (`--verify-rotator`), verifying SOCKS5 UDP Associate rejection under rotator mode, safe GeoIP shield fallback without physical adapter leakage, empty pool null return, and VirtualBridgeServer 503 rejection when proxies are unavailable.
+  - Updated `--verify-persistence` across Windows, Linux, and macOS to validate the complete zero-leakage invariant suite. All tests passed with **100% SUCCESS**.
+
+---
+
 ## [2.2.11] - 2026-11-26 - Immediate Forced Rotation & Zero IP Leakage Protection Release
 
 ### 🚀 Highlights & Engineering Advancements

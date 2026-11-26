@@ -806,6 +806,30 @@
                     "progress": "All tasks completed successfully."
                 }
             ]
+        },
+        {
+            "taskId": "TASK-2026-041",
+            "userQuery": "Ensure that there is no leakage of the original IP address when Proxy servers are used and that the connection is always enforced upon rotation of the proxy servers.",
+            "status": "completed",
+            "createdAt": "2026-11-26T17:17:34+05:30",
+            "updatedAt": "2026-11-26T17:40:30+05:30",
+            "progress": "Delivered Milestone 40: Comprehensive Zero IP Leakage Guard across SOCKS5 UDP Associate, Safe GeoIP Shield, and VirtualBridgeServer. Eliminated SOCKS5 UDP Associate leak in ProxyEngine.cs via RFC 1928 0x07 rejection with clean FIN shutdown; hardened GeoIP services across Windows, Linux, and macOS to strictly avoid querying physical adapters when proxy is active; gated in-flight GeoIP queries with protected placeholder; integrated RotatingRouter into VirtualBridgeServer and VirtualBridgeManager to tunnel port 8443 through upstream proxy with 503 fallback blocking; gated SelectUpstreamProxy pre-verification; added Test 13 in App.xaml.cs and updated persistence tests (100% PASS); incremented version to 2.2.12 (Build 39); published release zip packages under publish/.",
+            "checkpoints": [
+                {
+                    "checkpointId": "CP-4101",
+                    "timestamp": "2026-11-26T17:18:00+05:30",
+                    "inputs": "Comprehensive audit of all remaining IP leakage pathways across protocols and services.",
+                    "outputs": "Identified SOCKS5 UDP Associate unproxied relay in ProxyEngine.cs, GeoIP direct _httpClient fallback on timeout, unproxied VirtualBridgeServer connections on port 8443, and pre-verification candidate assignment.",
+                    "progress": "All leak vectors mapped and remediation planned."
+                },
+                {
+                    "checkpointId": "CP-4102",
+                    "timestamp": "2026-11-26T17:40:30+05:30",
+                    "inputs": "Patched ProxyEngine.cs, VirtualBridgeServer.cs, VirtualBridgeManager.cs, GeoIP services, MainViewModel.cs, EmbeddedDashboardServer.cs, App.xaml.cs, Program.cs across Linux & macOS; verified 100% test pass; published v2.2.12 packages.",
+                    "outputs": "All tests passed with 100% success; published release archives under publish/; updated documentation and version files.",
+                    "progress": "Task completed successfully."
+                }
+            ]
         }
     ]
 }

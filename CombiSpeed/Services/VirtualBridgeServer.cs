@@ -23,6 +23,8 @@ public class VirtualBridgeServer : IDisposable
     public VirtualBridgeModel Model => _model;
     public BandwidthThrottler Throttler => _throttler;
     public bool EnableAuditLogging { get; set; } = true;
+    public RotatingProxyRouter? RotatingRouter { get; set; }
+    public ProxyConfigModel? CurrentConfig { get; set; }
 
     public event Action<AuditLogModel>? OnAuditLog;
 
@@ -235,43 +237,141 @@ public class VirtualBridgeServer : IDisposable
 
                 // Select target physical adapter using Smooth Weighted Round Robin with % weights
                 var adapters = _getAdapters();
-                chosenAdapter = _loadBalancer.GetNextAdapter(adapters);
+                bool combineAdapters = CurrentConfig?.CombineSpeedsMode != false && CurrentConfig?.RotatingProxy?.CombineAdaptersWithProxy != false;
+                chosenAdapter = combineAdapters ? _loadBalancer.GetNextAdapter(adapters) : (adapters.FirstOrDefault(a => a.IsEnabled) ?? adapters.FirstOrDefault());
                 if (chosenAdapter == null || !IPAddress.TryParse(chosenAdapter.Address, out var localIp))
                 {
                     ArrayPool<byte>.Shared.Return(buffer);
                     return;
                 }
 
-                // Connect outbound socket strictly bound to selected physical adapter's local IP
-                using var targetSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-                targetSocket.Bind(new IPEndPoint(localIp, 0));
-
-                using var connectCts = new CancellationTokenSource(5000);
-                await targetSocket.ConnectAsync(targetHost, targetPort, connectCts.Token);
-
-                if (protocol.Contains("HTTPS"))
+                bool routeThroughRotator = CurrentConfig?.RotatingProxy?.RouteBondedTrafficThroughRotator == true;
+                if (routeThroughRotator)
                 {
-                    byte[] okReply = Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n");
-                    await clientStream.WriteAsync(okReply, token);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
-                else if (protocol.Contains("SOCKS5"))
-                {
-                    byte[] okReply = new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
-                    await clientStream.WriteAsync(okReply, token);
-                    ArrayPool<byte>.Shared.Return(buffer);
+                    var activeProxy = (RotatingRouter != null && RotatingRouter.IsLiveConnected && RotatingRouter.ActiveTimedProxy != null)
+                        ? RotatingRouter.ActiveTimedProxy
+                        : await (RotatingRouter?.EnsureLiveConnectedAsync(token) ?? Task.FromResult<HarvestedProxyModel?>(null));
+
+                    if (activeProxy == null)
+                    {
+                        if (protocol.Contains("HTTPS"))
+                        {
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: All rotating proxies are unavailable. Direct connection blocked to prevent original IP address leakage.\r\n");
+                            await clientStream.WriteAsync(err, token);
+                        }
+                        else if (protocol.Contains("SOCKS5"))
+                        {
+                            await clientStream.WriteAsync(new byte[] { 0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, token);
+                        }
+                        ArrayPool<byte>.Shared.Return(buffer);
+                        return;
+                    }
+
+                    int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                    bool connected = false;
+
+                    for (int attempt = 0; attempt < maxAttempts; attempt++)
+                    {
+                        var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientIp) ?? activeProxy;
+                        if (proxy == null) break;
+
+                        using var attemptSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                        attemptSocket.Bind(new IPEndPoint(localIp, 0));
+
+                        try
+                        {
+                            using var connectCts = new CancellationTokenSource(2500);
+                            await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
+                            using var targetStream = new NetworkStream(attemptSocket, ownsSocket: false);
+
+                            bool tunnelOk = await ProxyEngine.EstablishUpstreamProxyTunnelAsync(targetStream, proxy, targetHost, targetPort, connectCts.Token);
+                            if (tunnelOk)
+                            {
+                                RotatingRouter?.ConfirmLiveConnected(proxy);
+                                protocol += $" -> {proxy.Endpoint} ({proxy.CountryCode})";
+                                if (protocol.Contains("HTTPS"))
+                                {
+                                    byte[] okReply = Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n");
+                                    await clientStream.WriteAsync(okReply, token);
+                                    ArrayPool<byte>.Shared.Return(buffer);
+                                }
+                                else if (protocol.Contains("SOCKS5"))
+                                {
+                                    byte[] okReply = new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+                                    await clientStream.WriteAsync(okReply, token);
+                                    ArrayPool<byte>.Shared.Return(buffer);
+                                }
+                                else
+                                {
+                                    // Plain HTTP forward
+                                    await targetStream.WriteAsync(buffer.AsMemory(0, bytesRead), token);
+                                    RecordBytes(chosenAdapter, 0, bytesRead);
+                                    ArrayPool<byte>.Shared.Return(buffer);
+                                }
+
+                                bytesSession = await PipeBiDirectionalAsync(clientStream, targetStream, chosenAdapter, token);
+                                connected = true;
+                                break;
+                            }
+                            else
+                            {
+                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                            }
+                        }
+                        catch
+                        {
+                            RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                        }
+                    }
+
+                    if (!connected)
+                    {
+                        if (protocol.Contains("HTTPS"))
+                        {
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: Failed to establish upstream tunnel across rotating proxy candidates.\r\n");
+                            await clientStream.WriteAsync(err, token);
+                        }
+                        else if (protocol.Contains("SOCKS5"))
+                        {
+                            await clientStream.WriteAsync(new byte[] { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, token);
+                        }
+                        ArrayPool<byte>.Shared.Return(buffer);
+                        return;
+                    }
                 }
                 else
                 {
-                    // Plain HTTP forward
-                    using var firstStream = new NetworkStream(targetSocket, ownsSocket: false);
-                    await firstStream.WriteAsync(buffer.AsMemory(0, bytesRead), token);
-                    RecordBytes(chosenAdapter, 0, bytesRead);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
+                    // Connect outbound socket strictly bound to selected physical adapter's local IP
+                    using var targetSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                    targetSocket.Bind(new IPEndPoint(localIp, 0));
 
-                using var targetStream = new NetworkStream(targetSocket, ownsSocket: false);
-                bytesSession = await PipeBiDirectionalAsync(clientStream, targetStream, chosenAdapter, token);
+                    using var connectCts = new CancellationTokenSource(5000);
+                    await targetSocket.ConnectAsync(targetHost, targetPort, connectCts.Token);
+
+                    if (protocol.Contains("HTTPS"))
+                    {
+                        byte[] okReply = Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n");
+                        await clientStream.WriteAsync(okReply, token);
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
+                    else if (protocol.Contains("SOCKS5"))
+                    {
+                        byte[] okReply = new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 };
+                        await clientStream.WriteAsync(okReply, token);
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
+                    else
+                    {
+                        // Plain HTTP forward
+                        using var firstStream = new NetworkStream(targetSocket, ownsSocket: false);
+                        await firstStream.WriteAsync(buffer.AsMemory(0, bytesRead), token);
+                        RecordBytes(chosenAdapter, 0, bytesRead);
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
+
+                    using var targetStream = new NetworkStream(targetSocket, ownsSocket: false);
+                    bytesSession = await PipeBiDirectionalAsync(clientStream, targetStream, chosenAdapter, token);
+                }
             }
         }
         catch (Exception ex)

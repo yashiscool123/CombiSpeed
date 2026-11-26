@@ -217,9 +217,17 @@ public class Program
                     if (ensuredProxy == null || ensuredProxy.Endpoint != pR1.Endpoint) throw new Exception("EnsureLiveConnectedAsync failed to return active proxy!");
 
                     using var valEmpty = new LinuxProxyValidator();
-                    var leakRouterEmpty = new LinuxRotatingProxyRouter(valEmpty, new RotatingProxyConfigModel { RouteBondedTrafficThroughRotator = true }, new LinuxLoadBalancer());
+                    var leakRouterEmpty = new LinuxRotatingProxyRouter(valEmpty, new RotatingProxyConfigModel { Strategy = RotationStrategy.TimeBasedInterval, RouteBondedTrafficThroughRotator = true }, new LinuxLoadBalancer());
                     var emptyResult = leakRouterEmpty.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
                     if (emptyResult != null) throw new Exception("Zero leakage check failed: empty candidate pool must return null to block direct adapter bypass!");
+                    var unverified = leakRouterEmpty.SelectUpstreamProxy();
+                    if (unverified != null) throw new Exception("SelectUpstreamProxy must return null when not live connected under TimeBasedInterval!");
+
+                    // Safe GeoIP Shield verification
+                    var offlineP = new HarvestedProxyModel { Host = "192.0.2.254", Port = 9999, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
+                    var mockNics = new List<NetworkAdapterModel> { new NetworkAdapterModel { Id = "test-nic", IpAddress = "127.0.0.1", IsEnabled = true } };
+                    var geoShield = LinuxGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP).GetAwaiter().GetResult();
+                    if (geoShield.InternetIp != "192.0.2.254") throw new Exception("LinuxGeoIpService leaked IP or failed to use proxy properties on timeout!");
                     Console.WriteLine("[PASS] Linux Forced Connection on Rotation & Zero IP Leakage Guarantee verified.");
                 }
 
