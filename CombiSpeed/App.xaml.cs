@@ -248,6 +248,17 @@ public partial class App : Application
                             throw new Exception($"Light Theme violation: ToolTipFg is dark ({tipFg.Color}) but ToolTipBg is not light ({tipBg.Color})!");
                         }
                         Console.WriteLine($"[PASS] Light Theme ToolTip Contrast Verified: ToolTip (Bg={tipBg.Color}, Fg={tipFg.Color}) - dark font strictly on light background.");
+
+                        // Test 11: Security & Exploit Hardening Verification (SSRF, CRLF Injection, Loopback Binding)
+                        var harvester = new ProxyHarvesterService();
+                        var ssrfLoopback = harvester.ScrapeUrlAsync("http://127.0.0.1:8080/admin").GetAwaiter().GetResult();
+                        var ssrfMeta = harvester.ScrapeUrlAsync("http://169.254.169.254/latest/meta-data/").GetAwaiter().GetResult();
+                        var ssrfFile = harvester.ScrapeUrlAsync("file:///C:/Windows/win.ini").GetAwaiter().GetResult();
+                        if (ssrfLoopback.Count != 0 || ssrfMeta.Count != 0 || ssrfFile.Count != 0)
+                        {
+                            throw new Exception("Security violation: SSRF protection failed to drop invalid/private URLs in ProxyHarvesterService!");
+                        }
+                        Console.WriteLine("[PASS] Security Hardening Verified: SSRF protection blocked private/loopback/metadata scraper targets.");
                     }
                     catch (Exception ex)
                     {

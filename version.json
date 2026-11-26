@@ -1,9 +1,9 @@
 {
   "$schema": "./version.schema.json",
-  "version": "2.2.9",
-  "versionCode": 36,
-  "releaseName": "CombiSpeed v2.2.9 - Light Theme Contrast & Universal Light Background ToolTip Styling Release",
+  "version": "2.2.10",
+  "versionCode": 37,
+  "releaseName": "CombiSpeed v2.2.10 - Security Hardening, Vulnerability Remediation & Exploit Mitigation Release",
   "minWindowsVersion": "10.0.17763.0",
   "dotnetVersion": "8.0",
-  "releaseDate": "2026-11-05"
+  "releaseDate": "2026-11-26"
 }

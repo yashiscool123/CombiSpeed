@@ -209,7 +209,8 @@ public class RotatingProxyServer
                             authHeader = $"Proxy-Authorization: Basic {creds}\r\n";
                         }
 
-                        string connectReq = $"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{authHeader}Proxy-Connection: Keep-Alive\r\n\r\n";
+                        string safeTarget = SanitizeHost(target);
+                        string connectReq = $"CONNECT {safeTarget} HTTP/1.1\r\nHost: {safeTarget}\r\n{authHeader}Proxy-Connection: Keep-Alive\r\n\r\n";
                         byte[] connectBytes = Encoding.ASCII.GetBytes(connectReq);
                         await upstreamStream.WriteAsync(connectBytes, ct);
 
@@ -301,6 +302,8 @@ public class RotatingProxyServer
             // RFC 1929 Username/Password Subnegotiation
             byte[] uBytes = Encoding.ASCII.GetBytes(proxy.Username);
             byte[] pBytes = Encoding.ASCII.GetBytes(proxy.Password ?? "");
+            if (uBytes.Length > 255) Array.Resize(ref uBytes, 255);
+            if (pBytes.Length > 255) Array.Resize(ref pBytes, 255);
             byte[] auth = new byte[1 + 1 + uBytes.Length + 1 + pBytes.Length];
             auth[0] = 0x01; // RFC 1929 Version
             auth[1] = (byte)uBytes.Length;
@@ -355,9 +358,23 @@ public class RotatingProxyServer
         }
         if (Uri.TryCreate(target, UriKind.Absolute, out var uri))
         {
-            return uri.Host;
+            return SanitizeHost(uri.Host);
         }
-        return target;
+        return SanitizeHost(target);
+    }
+
+    private static string SanitizeHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return "localhost";
+        var sb = new StringBuilder(host.Length);
+        foreach (char c in host)
+        {
+            if (c > ' ' && c != '\r' && c != '\n' && c != '\t' && c < 127)
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : "localhost";
     }
 }
 

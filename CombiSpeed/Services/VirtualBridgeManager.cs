@@ -28,14 +28,29 @@ public class VirtualBridgeManager : IDisposable
 
     public VirtualBridgeManager(string connectionName = "CombiSpeed Bonded Bridge")
     {
-        _connectionName = connectionName;
+        _connectionName = SanitizeConnectionName(connectionName);
         _model = new VirtualBridgeModel
         {
-            ConnectionName = connectionName,
+            ConnectionName = _connectionName,
             VirtualIp = "10.254.1.2",
             GatewayIp = "10.254.1.1",
             SubnetMask = "255.255.255.0"
         };
+    }
+
+    private static string SanitizeConnectionName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "CombiSpeed Bonded Bridge";
+        var clean = new string(name.Where(c => char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_').ToArray()).Trim();
+        return clean.Length > 0 ? clean : "CombiSpeed Bonded Bridge";
+    }
+
+    private static string SanitizeServerAddress(string addr)
+    {
+        if (string.IsNullOrWhiteSpace(addr)) return "127.0.0.1";
+        if (System.Net.IPAddress.TryParse(addr, out _)) return addr;
+        var clean = new string(addr.Where(c => char.IsLetterOrDigit(c) || c == '.' || c == '-').ToArray()).Trim();
+        return clean.Length > 0 ? clean : "127.0.0.1";
     }
 
     public async Task StartBridgeAsync(int port, LoadBalancerEngine lb, Func<List<NetworkAdapterModel>> getAdapters, BandwidthThrottler? throttler = null)
@@ -133,7 +148,8 @@ public class VirtualBridgeManager : IDisposable
         {
             if (CheckProfileExists()) return true;
 
-            string script = $"Add-VpnConnection -Name \"{_connectionName}\" -ServerAddress \"{serverAddress}\" -TunnelType Automatic -EncryptionLevel Optional -AllUserConnection:$false -SplitTunneling:$false -Force";
+            string safeAddress = SanitizeServerAddress(serverAddress);
+            string script = $"Add-VpnConnection -Name \"{_connectionName}\" -ServerAddress \"{safeAddress}\" -TunnelType Automatic -EncryptionLevel Optional -AllUserConnection:$false -SplitTunneling:$false -Force";
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",

@@ -1,5 +1,23 @@
 # Release Notes
 
+## [2.2.10] - 2026-11-26 - Security Hardening, Vulnerability Remediation & Exploit Mitigation Release
+
+### 🚀 Highlights & Engineering Advancements
+- **🛡️ Full-Stack Exploit & Vulnerability Remediation (VULN-001 through VULN-009)**:
+  - **Loopback Listener Hardening (Open Proxy Elimination - VULN-001)**: Switched all local forward proxy listeners (`ProxyEngine`, `LinuxProxyEngine`, `MacProxyEngine`) and Virtual Bridge tunnel listener (`VirtualBridgeServer`) from `IPAddress.Any` (`0.0.0.0`) to `IPAddress.Loopback` (`127.0.0.1`), eliminating unauthorized unauthenticated open proxy access across Wi-Fi and local networks.
+  - **Remote Cross-Origin API Hijacking & DNS Rebinding Elimination (VULN-002)**: Removed wildcard `Access-Control-Allow-Origin: *` from `EmbeddedDashboardServer.cs` in Linux and macOS; introduced strict Origin verification rejecting external website origins, added Host header validation mitigating DNS rebinding attacks, and enforced 1 MB maximum request body limits to prevent DoS memory exhaustion.
+  - **SOCKS5 UDP Relay Boundary Verification (VULN-003)**: Added datagram length and domain boundary guards in `Socks5UdpRelay.cs` (`length >= 5 + domainLen + 2`), preventing out-of-bounds memory reads and buffer over-reads from crafted UDP packets. Bound client relay sockets to `IPAddress.Loopback`.
+  - **SOCKS5 TCP Client Read Truncation & EOF Shielding (VULN-004)**: Fixed EOF crash vulnerability on `clientStream.ReadByte() == -1` and ensured exact-byte loop reading across Windows, Linux, and macOS SOCKS5 handlers.
+  - **Server-Side Request Forgery (SSRF) & Memory Bomb Protection (VULN-005)**: Added strict URL scheme allowlisting (`http`/`https`), loopback/link-local/metadata IP filtering (`127.0.0.1`, `169.254.169.254`, `localhost`, private ranges), and 10 MB payload limits across `ProxyHarvesterService`, `LinuxProxyHarvester`, and `MacProxyHarvester`.
+  - **CRLF Injection & Request Smuggling Mitigation (VULN-006)**: Implemented `SanitizeHost` across all upstream CONNECT tunneling paths, stripping CR (`\r`), LF (`\n`), whitespace, and control characters.
+  - **Command & Argument Injection Hardening (VULN-007)**: Sanitized VPN connection names in `VirtualBridgeManager.cs`, eliminated `cmd /c start` in `EmbeddedDashboardServer.cs` using direct shell execute for loopback URLs, and sanitized network service names and PAC URLs in `LinuxProxyManager.cs` and `MacProxyManager.cs`.
+  - **Unchecked Integer Parsing & Overflow Protection (VULN-008)**: Replaced `int.Parse` with safe `int.TryParse` with port bounds (`1..65535`) in `ProxyEngine.cs` and `VirtualBridgeServer.cs`, and clamped RFC 1929 username/password lengths to 255 bytes max.
+  - **Sensitive Data & Credential Redaction (VULN-009)**: Implemented `FormatSafeProxyUrl` to automatically mask credentials (`username:***@endpoint`) in all audit logs and connection records.
+- **🧪 Automated Verification**:
+  - Enhanced `--verify-persistence` across Windows, Linux, and macOS with automated SSRF and security defense tests proving that private, loopback, and metadata scraper targets are blocked. All test suites passed with **100% SUCCESS**.
+
+---
+
 ## [2.2.9] - 2026-11-05 - Light Theme Contrast & Universal Light Background ToolTip Styling Release
 
 ### 🚀 Highlights & Engineering Advancements

@@ -47,7 +47,7 @@ public class VirtualBridgeServer : IDisposable
         {
             try
             {
-                var listener = new TcpListener(IPAddress.Any, currentPort);
+                var listener = new TcpListener(IPAddress.Loopback, currentPort);
                 listener.ExclusiveAddressUse = false;
                 listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 listener.Start(100);
@@ -184,8 +184,8 @@ public class VirtualBridgeServer : IDisposable
                     if (parts.Length > 1)
                     {
                         var hostPort = parts[1].Split(':');
-                        targetHost = hostPort[0];
-                        targetPort = hostPort.Length > 1 ? int.Parse(hostPort[1]) : 443;
+                        targetHost = SanitizeHost(hostPort[0]);
+                        targetPort = (hostPort.Length > 1 && int.TryParse(hostPort[1], out int p) && p >= 1 && p <= 65535) ? p : 443;
                     }
                 }
                 else if (headerText.StartsWith("GET ", StringComparison.OrdinalIgnoreCase) ||
@@ -366,6 +366,20 @@ public class VirtualBridgeServer : IDisposable
 
         _model.TotalRxBytes += rx;
         _model.TotalTxBytes += tx;
+    }
+
+    private static string SanitizeHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return "localhost";
+        var sb = new StringBuilder(host.Length);
+        foreach (char c in host)
+        {
+            if (c > ' ' && c != '\r' && c != '\n' && c != '\t' && c < 127)
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : "localhost";
     }
 
     public void Dispose()

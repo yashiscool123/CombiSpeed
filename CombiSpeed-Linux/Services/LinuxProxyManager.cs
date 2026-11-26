@@ -52,8 +52,9 @@ public class LinuxProxyManager
 
         try
         {
+            string safePacUrl = pacUrl.Replace("'", "").Replace("\"", "").Replace(";", "").Replace("$", "").Replace("`", "").Trim();
             RunCommand("gsettings", "set org.gnome.system.proxy mode 'auto'");
-            RunCommand("gsettings", $"set org.gnome.system.proxy autoconfig-url '{pacUrl}'");
+            RunCommand("gsettings", $"set org.gnome.system.proxy autoconfig-url '{safePacUrl}'");
         }
         catch { }
     }

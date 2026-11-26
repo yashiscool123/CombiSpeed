@@ -188,6 +188,17 @@ public class Program
                 }
                 Console.WriteLine("[PASS] Linux CyberpunkSpa Light Theme ToolTip Contrast Verified: dark font on light background (#FFFFFF).");
 
+                // Test Security Hardening: SSRF prevention in LinuxProxyHarvester
+                var linuxHarvester = new LinuxProxyHarvester();
+                var ssrf1 = linuxHarvester.ScrapeUrlAsync("http://127.0.0.1:8080/admin").GetAwaiter().GetResult();
+                var ssrf2 = linuxHarvester.ScrapeUrlAsync("http://169.254.169.254/latest/meta-data/").GetAwaiter().GetResult();
+                var ssrf3 = linuxHarvester.ScrapeUrlAsync("file:///etc/shadow").GetAwaiter().GetResult();
+                if (ssrf1.Count != 0 || ssrf2.Count != 0 || ssrf3.Count != 0)
+                {
+                    throw new Exception("Security violation: SSRF protection failed to drop invalid/private URLs in LinuxProxyHarvester!");
+                }
+                Console.WriteLine("[PASS] Linux Security Hardening Verified: SSRF protection blocked private/loopback/metadata targets.");
+
                 Console.WriteLine("=====================================================================");
                 Console.WriteLine("  ALL LINUX PERSISTENCE & COMBINATION TESTS PASSED (100% OK)         ");
                 Console.WriteLine("=====================================================================");

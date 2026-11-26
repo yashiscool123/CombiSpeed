@@ -51,7 +51,7 @@ public class Socks5UdpRelay : IDisposable
         _clientExpectedEndpoint = clientReportedEndpoint;
 
         _clientUdpSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        _clientUdpSocket.Bind(new IPEndPoint(IPAddress.Any, 0));
+        _clientUdpSocket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
 
         RelayPort = ((IPEndPoint)_clientUdpSocket.LocalEndPoint!).Port;
 
@@ -104,6 +104,7 @@ public class Socks5UdpRelay : IDisposable
                 else if (atyp == 0x03) // Domain name
                 {
                     int domainLen = buffer[4];
+                    if (domainLen <= 0 || length < 5 + domainLen + 2) continue;
                     targetHost = Encoding.ASCII.GetString(buffer, 5, domainLen);
                     targetPort = (buffer[5 + domainLen] << 8) | buffer[5 + domainLen + 1];
                     dataOffset = 5 + domainLen + 2;

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Text.RegularExpressions;
 using CombiSpeed.Models;
 
@@ -95,18 +96,49 @@ public class ProxyHarvesterService
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || 
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                OnLog?.Invoke($"[Harvester] Rejected invalid URL scheme for {url}");
+                return list;
+            }
+
+            if (IsPrivateOrLoopbackIp(uri.Host))
+            {
+                OnLog?.Invoke($"[Harvester] Blocked SSRF attempt to private/loopback address: {url}");
+                return list;
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             req.Headers.TryAddWithoutValidation("Accept", "text/plain,text/html,application/json,*/*");
 
-            using var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
+            using var resp = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode)
             {
                 OnLog?.Invoke($"[Harvester] HTTP {(int)resp.StatusCode} for {url}");
                 return list;
             }
 
-            string content = await resp.Content.ReadAsStringAsync(ct);
-            list = ExtractProxiesFromText(content, url);
+            if (resp.Content.Headers.ContentLength > 10 * 1024 * 1024)
+            {
+                OnLog?.Invoke($"[Harvester] Response too large (>10MB) for {url}");
+                return list;
+            }
+
+            using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream);
+            var buffer = new char[8192];
+            var sb = new StringBuilder();
+            int totalChars = 0;
+            int readChars;
+            while ((readChars = await reader.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                totalChars += readChars;
+                if (totalChars > 10 * 1024 * 1024) break;
+                sb.Append(buffer, 0, readChars);
+            }
+
+            list = ExtractProxiesFromText(sb.ToString(), url);
             OnLog?.Invoke($"[Harvester] Scraped {list.Count} proxies from {url}");
         }
         catch (OperationCanceledException)

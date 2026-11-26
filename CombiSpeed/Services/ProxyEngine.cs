@@ -77,7 +77,7 @@ public class ProxyEngine : IDisposable
         {
             try
             {
-                var l = new TcpListener(IPAddress.Any, curHttpPort);
+                var l = new TcpListener(IPAddress.Loopback, curHttpPort);
                 l.ExclusiveAddressUse = false;
                 l.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 l.Start(100);
@@ -99,7 +99,7 @@ public class ProxyEngine : IDisposable
         {
             try
             {
-                var l = new TcpListener(IPAddress.Any, curSocksPort);
+                var l = new TcpListener(IPAddress.Loopback, curSocksPort);
                 l.ExclusiveAddressUse = false;
                 l.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 l.Start(100);
@@ -285,8 +285,8 @@ public class ProxyEngine : IDisposable
                     // HTTPS CONNECT tunnel
                     protocol = "HTTPS (CONNECT)";
                     var parts = uriStr.Split(':');
-                    targetHost = parts[0];
-                    targetPort = parts.Length > 1 ? int.Parse(parts[1]) : 443;
+                    targetHost = SanitizeHost(parts[0]);
+                    targetPort = (parts.Length > 1 && int.TryParse(parts[1], out int parsedPort) && parsedPort >= 1 && parsedPort <= 65535) ? parsedPort : 443;
 
                     ArrayPool<byte>.Shared.Return(buffer);
 
@@ -417,7 +417,7 @@ public class ProxyEngine : IDisposable
                     DurationMs = sw.ElapsedMilliseconds,
                     Status = error == null ? "Completed" : "Failed",
                     ErrorMessage = error,
-                    ProxyServerUrl = connectedProxy != null ? $"{connectedProxy.Protocol.ToString().ToLower()}://{connectedProxy.Endpoint}" : "Direct Multi-WAN",
+                    ProxyServerUrl = connectedProxy != null ? FormatSafeProxyUrl(connectedProxy) : "Direct Multi-WAN",
                     IsSuccess = error == null,
                     LatencyMs = connectedProxy != null ? connectedProxy.LatencyMs : chosenAdapter.PingMs,
                     ResolvedIp = connectedProxy != null ? connectedProxy.Host : (resolvedIp?.ToString() ?? chosenAdapter.Address)
@@ -448,6 +448,8 @@ public class ProxyEngine : IDisposable
                 {
                     var uBytes = Encoding.UTF8.GetBytes(proxy.Username ?? "");
                     var pBytes = Encoding.UTF8.GetBytes(proxy.Password ?? "");
+                    if (uBytes.Length > 255) Array.Resize(ref uBytes, 255);
+                    if (pBytes.Length > 255) Array.Resize(ref pBytes, 255);
                     var authMsg = new byte[3 + uBytes.Length + pBytes.Length];
                     authMsg[0] = 0x01;
                     authMsg[1] = (byte)uBytes.Length;
@@ -545,9 +547,10 @@ public class ProxyEngine : IDisposable
             else
             {
                 // HTTP / HTTPS CONNECT tunnel
+                string safeHost = SanitizeHost(targetHost);
                 var connectBuilder = new StringBuilder();
-                connectBuilder.Append($"CONNECT {targetHost}:{targetPort} HTTP/1.1\r\n");
-                connectBuilder.Append($"Host: {targetHost}:{targetPort}\r\n");
+                connectBuilder.Append($"CONNECT {safeHost}:{targetPort} HTTP/1.1\r\n");
+                connectBuilder.Append($"Host: {safeHost}:{targetPort}\r\n");
                 connectBuilder.Append("Proxy-Connection: Keep-Alive\r\n");
                 if (!string.IsNullOrEmpty(proxy.Username))
                 {
@@ -643,9 +646,16 @@ public class ProxyEngine : IDisposable
                     }
                     else
                     {
-                        int skip = (bndAddrType == 0x03) ? clientStream.ReadByte() : 16;
-                        byte[] dummy = new byte[skip + 2];
-                        await clientStream.ReadAsync(dummy.AsMemory(0, dummy.Length), token);
+                        int rawSkip = (bndAddrType == 0x03) ? clientStream.ReadByte() : 16;
+                        if (rawSkip < 0 || rawSkip > 255) return;
+                        byte[] dummy = new byte[rawSkip + 2];
+                        int readDummy = 0;
+                        while (readDummy < dummy.Length)
+                        {
+                            int r = await clientStream.ReadAsync(dummy.AsMemory(readDummy, dummy.Length - readDummy), token);
+                            if (r <= 0) return;
+                            readDummy += r;
+                        }
                     }
 
                     using var udpRelay = new Socks5UdpRelay(_loadBalancer, _getAdapters, RecordBytes, AddAuditLog, _throttler);
@@ -680,8 +690,15 @@ public class ProxyEngine : IDisposable
                 else if (addrType == 0x03) // Domain Name
                 {
                     int domainLen = clientStream.ReadByte();
+                    if (domainLen <= 0 || domainLen > 255) return;
                     byte[] domainBytes = new byte[domainLen];
-                    await clientStream.ReadAsync(domainBytes.AsMemory(0, domainLen), token);
+                    int readLen = 0;
+                    while (readLen < domainLen)
+                    {
+                        int r = await clientStream.ReadAsync(domainBytes.AsMemory(readLen, domainLen - readLen), token);
+                        if (r <= 0) return;
+                        readLen += r;
+                    }
                     targetHost = Encoding.ASCII.GetString(domainBytes);
                 }
                 else
@@ -791,7 +808,7 @@ public class ProxyEngine : IDisposable
                     DurationMs = sw.ElapsedMilliseconds,
                     Status = error == null ? "Completed" : "Failed",
                     ErrorMessage = error,
-                    ProxyServerUrl = connectedProxy != null ? $"{connectedProxy.Protocol.ToString().ToLower()}://{connectedProxy.Endpoint}" : "Direct Multi-WAN",
+                    ProxyServerUrl = connectedProxy != null ? FormatSafeProxyUrl(connectedProxy) : "Direct Multi-WAN",
                     IsSuccess = error == null,
                     LatencyMs = connectedProxy != null ? connectedProxy.LatencyMs : chosenAdapter.PingMs,
                     ResolvedIp = connectedProxy != null ? connectedProxy.Host : (resolvedIp?.ToString() ?? chosenAdapter.Address)
@@ -1089,6 +1106,30 @@ public class ProxyEngine : IDisposable
         {
             return (false, 0);
         }
+    }
+
+    private static string SanitizeHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return "localhost";
+        var sb = new StringBuilder(host.Length);
+        foreach (char c in host)
+        {
+            if (c > ' ' && c != '\r' && c != '\n' && c != '\t' && c < 127)
+            {
+                sb.Append(c);
+            }
+        }
+        return sb.Length > 0 ? sb.ToString() : "localhost";
+    }
+
+    private static string FormatSafeProxyUrl(HarvestedProxyModel proxy)
+    {
+        string proto = proxy.Protocol.ToString().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(proxy.Username))
+        {
+            return $"{proto}://{proxy.Username}:***@{proxy.Endpoint}";
+        }
+        return $"{proto}://{proxy.Endpoint}";
     }
 
     public void Dispose()

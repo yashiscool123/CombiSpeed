@@ -20,8 +20,10 @@ public class MacProxyManager
         try
         {
             var services = GetNetworkServices();
-            foreach (var svc in services)
+            foreach (var rawSvc in services)
             {
+                string svc = rawSvc.Replace("\"", "").Replace("'", "").Replace(";", "").Replace("$", "").Replace("`", "").Trim();
+                if (string.IsNullOrEmpty(svc)) continue;
                 RunCommand("networksetup", $"-setwebproxy \"{svc}\" 127.0.0.1 {_config.HttpPort}");
                 RunCommand("networksetup", $"-setsecurewebproxy \"{svc}\" 127.0.0.1 {_config.HttpPort}");
                 RunCommand("networksetup", $"-setsocksfirewallproxy \"{svc}\" 127.0.0.1 {_config.SocksPort}");
@@ -42,8 +44,10 @@ public class MacProxyManager
         try
         {
             var services = GetNetworkServices();
-            foreach (var svc in services)
+            foreach (var rawSvc in services)
             {
+                string svc = rawSvc.Replace("\"", "").Replace("'", "").Replace(";", "").Replace("$", "").Replace("`", "").Trim();
+                if (string.IsNullOrEmpty(svc)) continue;
                 RunCommand("networksetup", $"-setwebproxystate \"{svc}\" off");
                 RunCommand("networksetup", $"-setsecurewebproxystate \"{svc}\" off");
                 RunCommand("networksetup", $"-setsocksfirewallproxystate \"{svc}\" off");
@@ -61,10 +65,13 @@ public class MacProxyManager
 
         try
         {
+            string safePacUrl = pacUrl.Replace("\"", "").Replace("'", "").Replace(";", "").Replace("$", "").Replace("`", "").Trim();
             var services = GetNetworkServices();
-            foreach (var svc in services)
+            foreach (var rawSvc in services)
             {
-                RunCommand("networksetup", $"-setautoproxyurl \"{svc}\" \"{pacUrl}\"");
+                string svc = rawSvc.Replace("\"", "").Replace("'", "").Replace(";", "").Replace("$", "").Replace("`", "").Trim();
+                if (string.IsNullOrEmpty(svc)) continue;
+                RunCommand("networksetup", $"-setautoproxyurl \"{svc}\" \"{safePacUrl}\"");
                 RunCommand("networksetup", $"-setautoproxystate \"{svc}\" on");
             }
         }

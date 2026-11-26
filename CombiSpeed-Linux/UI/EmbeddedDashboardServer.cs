@@ -116,6 +116,9 @@ public class EmbeddedDashboardServer
     {
         try
         {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Host != "127.0.0.1" && uri.Host != "localhost"))
+                return;
+
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
             {
                 Process.Start("xdg-open", url);
@@ -126,7 +129,7 @@ public class EmbeddedDashboardServer
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                Process.Start(new ProcessStartInfo("cmd", $"/c start {url}") { CreateNoWindow = true });
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             }
         }
         catch { }
@@ -150,9 +153,46 @@ public class EmbeddedDashboardServer
     {
         var req = ctx.Request;
         var res = ctx.Response;
-        res.Headers.Add("Access-Control-Allow-Origin", "*");
-        res.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        res.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+
+        // 1. DNS Rebinding Protection (Validate Host Header)
+        string hostHeader = req.Headers["Host"] ?? "";
+        string hostOnly = hostHeader.Split(':')[0].Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(hostOnly) && hostOnly != "127.0.0.1" && hostOnly != "localhost")
+        {
+            res.StatusCode = 403;
+            res.StatusDescription = "Forbidden (Invalid Host Header)";
+            res.Close();
+            return;
+        }
+
+        // 2. Strict Origin & CORS Validation (Prevent Remote Cross-Origin Hijacking)
+        string? origin = req.Headers["Origin"];
+        if (!string.IsNullOrEmpty(origin))
+        {
+            if (Uri.TryCreate(origin, UriKind.Absolute, out var originUri) &&
+                (originUri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) || originUri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
+            {
+                res.Headers.Add("Access-Control-Allow-Origin", origin);
+                res.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+                res.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+            }
+            else
+            {
+                res.StatusCode = 403;
+                res.StatusDescription = "Forbidden (Cross-Origin Request Blocked)";
+                res.Close();
+                return;
+            }
+        }
+
+        // 3. Request Body Size Limit (Prevent DoS Memory Exhaustion)
+        if (req.ContentLength64 > 1_048_576)
+        {
+            res.StatusCode = 413;
+            res.StatusDescription = "Payload Too Large";
+            res.Close();
+            return;
+        }
 
         if (req.HttpMethod == "OPTIONS")
         {

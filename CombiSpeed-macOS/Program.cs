@@ -188,6 +188,17 @@ public class Program
                 }
                 Console.WriteLine("[PASS] macOS CyberpunkSpa Light Theme ToolTip Contrast Verified: dark font on light background (#FFFFFF).");
 
+                // Test Security Hardening: SSRF prevention in MacProxyHarvester
+                var macHarvester = new MacProxyHarvester();
+                var ssrf1 = macHarvester.ScrapeUrlAsync("http://127.0.0.1:8080/admin").GetAwaiter().GetResult();
+                var ssrf2 = macHarvester.ScrapeUrlAsync("http://169.254.169.254/latest/meta-data/").GetAwaiter().GetResult();
+                var ssrf3 = macHarvester.ScrapeUrlAsync("file:///etc/master.passwd").GetAwaiter().GetResult();
+                if (ssrf1.Count != 0 || ssrf2.Count != 0 || ssrf3.Count != 0)
+                {
+                    throw new Exception("Security violation: SSRF protection failed to drop invalid/private URLs in MacProxyHarvester!");
+                }
+                Console.WriteLine("[PASS] macOS Security Hardening Verified: SSRF protection blocked private/loopback/metadata targets.");
+
                 Console.WriteLine("=====================================================================");
                 Console.WriteLine("  ALL macOS PERSISTENCE & COMBINATION TESTS PASSED (100% OK)         ");
                 Console.WriteLine("=====================================================================");

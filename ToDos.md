@@ -532,3 +532,19 @@
 - [x] Rebuild Release binaries and package standalone distribution archives (`CombiSpeed-v2.2.9-win-x64.zip`, `CombiSpeed-v2.2.9-linux-x64.zip`, `CombiSpeed-v2.2.9-macos-x64.zip`) under `publish/`.
 - [x] Verify 100% test pass rate across Windows (`--verify-persistence`, `--verify-rotator`), Linux (`--verify-persistence`), and macOS (`--verify-persistence`).
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## Milestone 38: Security Hardening, Vulnerability Remediation & Exploit Mitigation [COMPLETED]
+- [x] Audit codebase for security vulnerabilities, exploits, and OWASP Top 10 risks across Windows, Linux, and macOS.
+- [x] Fix VULN-001 (Open Proxy / LAN Exposure): bind forward proxy and virtual bridge `TcpListener` instances to `IPAddress.Loopback` (`127.0.0.1`).
+- [x] Fix VULN-002 (Remote Cross-Origin API Hijacking & DNS Rebinding): remove wildcard CORS `*` in `EmbeddedDashboardServer.cs`, add strict local Origin validation, add Host header validation, and enforce 1 MB request body caps.
+- [x] Fix VULN-003 (Out-of-Bounds Memory Read in SOCKS5 UDP Relay): add packet length vs domain length verification (`length >= 5 + domainLen + 2`) in `Socks5UdpRelay.cs` and bind client UDP sockets to `IPAddress.Loopback`.
+- [x] Fix VULN-004 (SOCKS5 TCP Client Read Truncation & EOF Crash): guard against `clientStream.ReadByte() == -1` and implement byte reading loop in SOCKS5 handlers.
+- [x] Fix VULN-005 (SSRF & Memory Bomb in Proxy Harvester): restrict scraping to `http`/`https` schemes, block loopback, link-local, and private subnets, and cap maximum response sizes to 10 MB.
+- [x] Fix VULN-006 (CRLF Injection & Request Smuggling): sanitize host strings across all upstream CONNECT tunneling paths.
+- [x] Fix VULN-007 (Command & Argument Injection): sanitize VPN connection names and system proxy arguments, and eliminate `cmd /c start` in browser spawners.
+- [x] Fix VULN-008 (Unchecked Integer Parsing): replace `int.Parse` with bounds-checked `int.TryParse` (port bounds `1..65535`) and clamp RFC 1929 username/password lengths to 255.
+- [x] Fix VULN-009 (Sensitive Credential Exposure): automatically redact proxy credentials (`username:***@host:port`) in all audit log models.
+- [x] Add automated SSRF and security defense verification tests to `--verify-persistence` across all 3 platforms (100% PASS).
+- [x] Increment semantic version to 2.2.10 and versionCode to 37 across all platform definitions.
+- [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.10-win-x64.zip`, `CombiSpeed-v2.2.10-linux-x64.zip`, `CombiSpeed-v2.2.10-macos-x64.zip`) under `publish/`.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
