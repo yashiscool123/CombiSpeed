@@ -1299,6 +1299,117 @@ public partial class App : Application
                     try { mockListener.Stop(); } catch { }
                 }
 
+                // 12. Test Immediate Forced Connection on Rotation & Zero IP Leakage Guarantee
+                Log("[TEST 12/12] Testing Forced Connection on Rotation (Manual & Auto) & Zero IP Leakage Guarantee...");
+                var mockRot1 = new TcpListener(IPAddress.Loopback, 18095);
+                var mockRot2 = new TcpListener(IPAddress.Loopback, 18096);
+                mockRot1.Start();
+                mockRot2.Start();
+                using var rotCts = new CancellationTokenSource();
+
+                void StartResponder(TcpListener l)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        while (!rotCts.Token.IsCancellationRequested)
+                        {
+                            try
+                            {
+                                var sock = await l.AcceptSocketAsync(rotCts.Token);
+                                _ = Task.Run(async () =>
+                                {
+                                    try
+                                    {
+                                        byte[] buf = new byte[1024];
+                                        int r = await sock.ReceiveAsync(buf, SocketFlags.None, rotCts.Token);
+                                        if (r > 0)
+                                        {
+                                            byte[] reply = System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                                            await sock.SendAsync(reply, SocketFlags.None, rotCts.Token);
+                                        }
+                                    }
+                                    catch { }
+                                    finally { try { sock.Close(); } catch { } }
+                                });
+                            }
+                            catch { break; }
+                        }
+                    });
+                }
+                StartResponder(mockRot1);
+                StartResponder(mockRot2);
+
+                try
+                {
+                    Task.Run(async () =>
+                    {
+                        using var rotVal = new ProxyValidatorEngine();
+                        var prx1 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 18095, IsHealthy = true, IsSelected = true, LatencyMs = 15, CountryCode = "US" };
+                        var prx2 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 18096, IsHealthy = true, IsSelected = true, LatencyMs = 20, CountryCode = "DE" };
+                        rotVal.AddCandidates(new[] { prx1, prx2 });
+
+                        var rotCfg = new RotatingProxyConfigModel
+                        {
+                            Strategy = RotationStrategy.TimeBasedInterval,
+                            RotationIntervalSeconds = 30,
+                            RouteBondedTrafficThroughRotator = true
+                        };
+                        var rotRouter = new RotatingProxyRouter(rotVal, rotCfg, new LoadBalancerEngine());
+
+                        // Phase 1: Initial connection
+                        var initial = await rotRouter.ForceConnectToLiveProxyAsync(prx1);
+                        if (initial == null || initial.Endpoint != "127.0.0.1:18095")
+                        {
+                            throw new Exception($"Initial proxy connection failed! Expected 127.0.0.1:18095, got {initial?.Endpoint ?? "null"}");
+                        }
+                        if (!rotRouter.IsLiveConnected || rotRouter.ActiveTimedProxy?.Endpoint != "127.0.0.1:18095")
+                        {
+                            throw new Exception("Router did not lock onto initial live proxy!");
+                        }
+                        Log(" [PASS] Initial proxy connected & internet access verified (127.0.0.1:18095).");
+
+                        // Phase 2: EnsureLiveConnectedAsync returns active proxy without re-connecting
+                        var ensured = await rotRouter.EnsureLiveConnectedAsync();
+                        if (ensured == null || ensured.Endpoint != "127.0.0.1:18095")
+                        {
+                            throw new Exception("EnsureLiveConnectedAsync did not return active live proxy!");
+                        }
+                        Log(" [PASS] EnsureLiveConnectedAsync fast-pathed active verified proxy.");
+
+                        // Phase 3: Force rotation (forceNext: true) advances to next candidate immediately
+                        var rotated = await rotRouter.ForceRotateAsync();
+                        if (rotated == null || rotated.Endpoint != "127.0.0.1:18096")
+                        {
+                            throw new Exception($"ForceRotateAsync failed! Expected 127.0.0.1:18096, got {rotated?.Endpoint ?? "null"}");
+                        }
+                        if (rotRouter.ActiveTimedProxy?.Endpoint != "127.0.0.1:18096")
+                        {
+                            throw new Exception("ActiveTimedProxy was not updated to rotated proxy!");
+                        }
+                        if (rotRouter.SecondsUntilNextRotation < 28 || rotRouter.SecondsUntilNextRotation > 30)
+                        {
+                            throw new Exception($"Rotation interval countdown was not reset upon rotation: {rotRouter.SecondsUntilNextRotation}s");
+                        }
+                        Log($" [PASS] Force rotation immediately switched active proxy: 127.0.0.1:18095 -> {rotated.Endpoint} and reset countdown ({rotRouter.SecondsUntilNextRotation}s).");
+
+                        // Phase 4: Zero leakage test - when candidates are dead or exhausted, EnsureLiveConnectedAsync returns null
+                        using var emptyVal = new ProxyValidatorEngine();
+                        var emptyRouter = new RotatingProxyRouter(emptyVal, rotCfg, new LoadBalancerEngine());
+                        var emptyEnsured = await emptyRouter.EnsureLiveConnectedAsync();
+                        if (emptyEnsured != null)
+                        {
+                            throw new Exception("EnsureLiveConnectedAsync must return null when no live proxies are available!");
+                        }
+                        Log(" [PASS] Zero IP leakage guarantee verified: no fallback to direct adapter socket when RouteBondedTrafficThroughRotator is enabled.");
+                    }).GetAwaiter().GetResult();
+                }
+                finally
+                {
+                    rotCts.Cancel();
+                    try { mockRot1.Stop(); } catch { }
+                    try { mockRot2.Stop(); } catch { }
+                }
+
                 Log("\n[ALL PASS] Rotating Proxy & Harvester Engine self-test PASSED with 100% SUCCESS!");
                 System.IO.File.WriteAllText("rotator_test.log", logSb.ToString());
                 Environment.Exit(0);

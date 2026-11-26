@@ -2120,7 +2120,7 @@ public class MainViewModel : INotifyPropertyChanged
 
     public async Task ForceRotateProxyAsync()
     {
-        await ForceConnectSelectedOrNextAsync(null);
+        await ForceConnectSelectedOrNextAsync(null, forceNext: true);
     }
 
     public void ForceRotateProxy()
@@ -2128,15 +2128,15 @@ public class MainViewModel : INotifyPropertyChanged
         _ = Task.Run(async () => await ForceRotateProxyAsync());
     }
 
-    public async Task ForceConnectSelectedOrNextAsync(HarvestedProxyModel? target = null)
+    public async Task ForceConnectSelectedOrNextAsync(HarvestedProxyModel? target = null, bool forceNext = false)
     {
         if (_rotatingRouter == null) return;
-        var preferred = target ?? SelectedProxyRow;
+        var preferred = forceNext ? null : (target ?? SelectedProxyRow);
         string targetDesc = preferred != null ? $"{preferred.Endpoint} ({preferred.CountryCode})" : "next live candidate";
         HarvestStatusText = $"Connecting to {targetDesc} and testing internet accessibility (10s threshold)...";
         RotationCountdownText = "⏳ Testing internet accessibility (10s threshold)...";
 
-        var live = await _rotatingRouter.ForceConnectToLiveProxyAsync(preferred);
+        var live = await _rotatingRouter.ForceConnectToLiveProxyAsync(preferred, forceNext: forceNext);
         if (live != null)
         {
             ActiveProxyDisplay = $"{live.Endpoint} ({live.CountryCode}) {live.FlagEmoji}";

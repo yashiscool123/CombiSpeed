@@ -160,19 +160,26 @@ public class LinuxProxyEngine
                     targetPort = parts.Length > 1 && int.TryParse(parts[1], out int p) ? p : 443;
 
                     string clientEp = client.Client.RemoteEndPoint?.ToString() ?? "";
-                    bool viaRotator = _config?.RotatingProxy?.RouteBondedTrafficThroughRotator == true 
-                                      && RotatingRouter != null 
-                                      && RotatingRouter.IsLiveConnected 
-                                      && RotatingRouter.ActiveTimedProxy != null;
-
-                    if (viaRotator)
+                    bool routeThroughRotator = _config?.RotatingProxy?.RouteBondedTrafficThroughRotator == true;
+                    if (routeThroughRotator)
                     {
+                        var activeProxy = (RotatingRouter != null && RotatingRouter.IsLiveConnected && RotatingRouter.ActiveTimedProxy != null)
+                            ? RotatingRouter.ActiveTimedProxy
+                            : await (RotatingRouter?.EnsureLiveConnectedAsync(ct) ?? Task.FromResult<HarvestedProxyModel?>(null));
+
+                        if (activeProxy == null)
+                        {
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: All rotating proxies are unavailable or failed internet connectivity check (10s threshold). Direct connection blocked to prevent original IP address leakage.\r\n");
+                            await clientStream.WriteAsync(err, 0, err.Length, ct);
+                            return;
+                        }
+
                         int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                         bool connected = false;
 
                         for (int attempt = 0; attempt < maxAttempts; attempt++)
                         {
-                            var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp);
+                            var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy;
                             if (proxy == null) break;
 
                             using var attemptSocket = CreateBoundSocket(adapter);
@@ -206,7 +213,9 @@ public class LinuxProxyEngine
 
                         if (!connected)
                         {
-                            throw new Exception("Unable to establish live connection across rotating proxy servers (exhausted live candidates)");
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: Failed to establish upstream tunnel across rotating proxy candidates.\r\n");
+                            await clientStream.WriteAsync(err, 0, err.Length, ct);
+                            return;
                         }
                     }
                     else
@@ -236,13 +245,73 @@ public class LinuxProxyEngine
                         targetPort = parts.Length > 1 && int.TryParse(parts[1], out int p) ? p : 80;
                     }
 
-                    using var remoteSocket = CreateBoundSocket(adapter);
-                    await remoteSocket.ConnectAsync(targetHost, targetPort, ct);
-                    using var remoteStream = new NetworkStream(remoteSocket, true);
+                    bool routeThroughRotator = _config?.RotatingProxy?.RouteBondedTrafficThroughRotator == true;
+                    if (routeThroughRotator)
+                    {
+                        var activeProxy = (RotatingRouter != null && RotatingRouter.IsLiveConnected && RotatingRouter.ActiveTimedProxy != null)
+                            ? RotatingRouter.ActiveTimedProxy
+                            : await (RotatingRouter?.EnsureLiveConnectedAsync(ct) ?? Task.FromResult<HarvestedProxyModel?>(null));
 
-                    await remoteStream.WriteAsync(buffer, 0, read, ct);
-                    AddAuditLog("HTTP", targetHost, targetPort, adapter.Name, client.Client.RemoteEndPoint?.ToString() ?? "");
-                    await PipeBidirectionalAsync(clientStream, remoteStream, adapter, ct);
+                        if (activeProxy == null)
+                        {
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: All rotating proxies are unavailable or failed internet connectivity check (10s threshold). Direct connection blocked to prevent original IP address leakage.\r\n");
+                            await clientStream.WriteAsync(err, 0, err.Length, ct);
+                            return;
+                        }
+
+                        int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
+                        bool connected = false;
+
+                        for (int attempt = 0; attempt < maxAttempts; attempt++)
+                        {
+                            var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, client.Client.RemoteEndPoint?.ToString() ?? "") ?? activeProxy;
+                            if (proxy == null) break;
+
+                            using var attemptSocket = CreateBoundSocket(adapter);
+                            try
+                            {
+                                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                connectCts.CancelAfter(2500);
+                                await attemptSocket.ConnectAsync(proxy.Host, proxy.Port, connectCts.Token);
+                                using var remoteStream = new NetworkStream(attemptSocket, true);
+                                bool tunnelOk = await EstablishUpstreamProxyTunnelAsync(remoteStream, proxy, targetHost, targetPort, connectCts.Token);
+                                if (tunnelOk)
+                                {
+                                    RotatingRouter?.ConfirmLiveConnected(proxy);
+                                    await remoteStream.WriteAsync(buffer, 0, read, ct);
+                                    AddAuditLog($"HTTP -> {proxy.Endpoint} ({proxy.CountryCode})", targetHost, targetPort, adapter.Name, client.Client.RemoteEndPoint?.ToString() ?? "", FormatSafeProxyUrl(proxy), true, proxy.LatencyMs, proxy.Host);
+                                    await PipeBidirectionalAsync(clientStream, remoteStream, adapter, ct);
+                                    connected = true;
+                                    break;
+                                }
+                                else
+                                {
+                                    RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                                }
+                            }
+                            catch
+                            {
+                                RotatingRouter?.MarkUnavailable(proxy.Endpoint);
+                            }
+                        }
+
+                        if (!connected)
+                        {
+                            byte[] err = Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCombiSpeed: Failed to establish upstream tunnel across rotating proxy candidates.\r\n");
+                            await clientStream.WriteAsync(err, 0, err.Length, ct);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        using var remoteSocket = CreateBoundSocket(adapter);
+                        await remoteSocket.ConnectAsync(targetHost, targetPort, ct);
+                        using var remoteStream = new NetworkStream(remoteSocket, true);
+
+                        await remoteStream.WriteAsync(buffer, 0, read, ct);
+                        AddAuditLog("HTTP", targetHost, targetPort, adapter.Name, client.Client.RemoteEndPoint?.ToString() ?? "");
+                        await PipeBidirectionalAsync(clientStream, remoteStream, adapter, ct);
+                    }
                 }
             }
         }
@@ -325,19 +394,26 @@ public class LinuxProxyEngine
                 if (adapter == null) return;
 
                 string clientEp = client.Client.RemoteEndPoint?.ToString() ?? "";
-                bool viaRotator = _config?.RotatingProxy?.RouteBondedTrafficThroughRotator == true 
-                                  && RotatingRouter != null 
-                                  && RotatingRouter.IsLiveConnected 
-                                  && RotatingRouter.ActiveTimedProxy != null;
-
-                if (viaRotator)
+                bool routeThroughRotator = _config?.RotatingProxy?.RouteBondedTrafficThroughRotator == true;
+                if (routeThroughRotator)
                 {
+                    var activeProxy = (RotatingRouter != null && RotatingRouter.IsLiveConnected && RotatingRouter.ActiveTimedProxy != null)
+                        ? RotatingRouter.ActiveTimedProxy
+                        : await (RotatingRouter?.EnsureLiveConnectedAsync(ct) ?? Task.FromResult<HarvestedProxyModel?>(null));
+
+                    if (activeProxy == null)
+                    {
+                        // SOCKS5 0x05 Connection refused to prevent leaking real IP
+                        await stream.WriteAsync(new byte[] { 0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, 0, 10, ct);
+                        return;
+                    }
+
                     int maxAttempts = Math.Min(12, Math.Max(3, RotatingRouter?.GetCandidatePool().Count ?? 1));
                     bool connected = false;
 
                     for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
-                        var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp);
+                        var proxy = RotatingRouter?.SelectUpstreamProxy(targetHost, clientEp) ?? activeProxy;
                         if (proxy == null) break;
 
                         using var attemptSocket = CreateBoundSocket(adapter);
@@ -371,7 +447,8 @@ public class LinuxProxyEngine
 
                     if (!connected)
                     {
-                        throw new Exception("Unable to establish live connection across rotating proxy servers (exhausted live candidates)");
+                        await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, 0, 10, ct);
+                        return;
                     }
                 }
                 else

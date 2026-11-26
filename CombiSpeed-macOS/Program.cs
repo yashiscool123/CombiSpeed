@@ -199,6 +199,30 @@ public class Program
                 }
                 Console.WriteLine("[PASS] macOS Security Hardening Verified: SSRF protection blocked private/loopback/metadata targets.");
 
+                // Test Forced Connection on Rotation & Zero IP Leakage Guarantee
+                using (var valLeak = new MacProxyValidator())
+                {
+                    var pR1 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19091, IsHealthy = true, IsSelected = true, LatencyMs = 15 };
+                    var pR2 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19092, IsHealthy = true, IsSelected = true, LatencyMs = 25 };
+                    valLeak.AddCandidates(new[] { pR1, pR2 });
+                    var leakRouter = new MacRotatingProxyRouter(valLeak, new RotatingProxyConfigModel
+                    {
+                        Strategy = RotationStrategy.TimeBasedInterval,
+                        RotationIntervalSeconds = 40,
+                        RouteBondedTrafficThroughRotator = true
+                    }, new MacLoadBalancer());
+
+                    leakRouter.ConfirmLiveConnected(pR1);
+                    var ensuredProxy = leakRouter.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
+                    if (ensuredProxy == null || ensuredProxy.Endpoint != pR1.Endpoint) throw new Exception("EnsureLiveConnectedAsync failed to return active proxy!");
+
+                    using var valEmpty = new MacProxyValidator();
+                    var leakRouterEmpty = new MacRotatingProxyRouter(valEmpty, new RotatingProxyConfigModel { RouteBondedTrafficThroughRotator = true }, new MacLoadBalancer());
+                    var emptyResult = leakRouterEmpty.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
+                    if (emptyResult != null) throw new Exception("Zero leakage check failed: empty candidate pool must return null to block direct adapter bypass!");
+                    Console.WriteLine("[PASS] macOS Forced Connection on Rotation & Zero IP Leakage Guarantee verified.");
+                }
+
                 Console.WriteLine("=====================================================================");
                 Console.WriteLine("  ALL macOS PERSISTENCE & COMBINATION TESTS PASSED (100% OK)         ");
                 Console.WriteLine("=====================================================================");

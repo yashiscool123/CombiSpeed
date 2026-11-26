@@ -1,8 +1,8 @@
 {
   "$schema": "./version.schema.json",
-  "version": "2.2.10",
-  "versionCode": 37,
-  "releaseName": "CombiSpeed v2.2.10 - Security Hardening, Vulnerability Remediation & Exploit Mitigation Release",
+  "version": "2.2.11",
+  "versionCode": 38,
+  "releaseName": "CombiSpeed v2.2.11 - Immediate Forced Rotation & Zero IP Leakage Protection Release",
   "minWindowsVersion": "10.0.17763.0",
   "dotnetVersion": "8.0",
   "releaseDate": "2026-11-26"

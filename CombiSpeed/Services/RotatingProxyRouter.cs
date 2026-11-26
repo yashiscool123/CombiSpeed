@@ -63,6 +63,8 @@ public class RotatingProxyRouter
     public long SuccessfulRotations;
     public long FailedRotations;
 
+    private readonly SemaphoreSlim _connectionLock = new(1, 1);
+
     public event Action<string>? OnLog;
 
     public RotatingProxyRouter(ProxyValidatorEngine validator, RotatingProxyConfigModel config, LoadBalancerEngine loadBalancer)
@@ -107,9 +109,37 @@ public class RotatingProxyRouter
     }
 
     /// <summary>
+    /// Asynchronously forces an immediate live connection to the next proxy candidate with verified internet access.
+    /// </summary>
+    public async Task<HarvestedProxyModel?> ForceRotateAsync(CancellationToken ct = default)
+    {
+        return await ForceConnectToLiveProxyAsync(null, forceNext: true, ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Guarantees that an upstream proxy with verified internet access is live and connected.
+    /// If already connected and healthy, returns the active proxy immediately without reconnecting.
+    /// Otherwise, forces connection to candidate proxies until verified.
+    /// Returns null only if no candidates with working internet are available.
+    /// </summary>
+    public async Task<HarvestedProxyModel?> EnsureLiveConnectedAsync(CancellationToken ct = default)
+    {
+        lock (_timeRotationLock)
+        {
+            if (_isLiveConnected && _activeTimedProxy != null && _activeTimedProxy.IsHealthy)
+            {
+                return _activeTimedProxy;
+            }
+        }
+
+        return await ForceConnectToLiveProxyAsync(null, forceNext: false, ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Evaluates if the rotation interval has expired for the active live proxy,
     /// and auto-advances to the next live proxy if expired.
     /// Waits for the configured interval once connected and tested successfully for internet.
+    /// Keeps existing active proxy routing during testing to prevent dropping connection or leaking real IP.
     /// </summary>
     public async Task CheckAutoRotationAsync(CancellationToken ct = default)
     {
@@ -123,11 +153,8 @@ public class RotatingProxyRouter
             try
             {
                 OnLog?.Invoke($"[Router] Timed rotation interval expired ({_config.RotationIntervalSeconds}s). Auto-rotating to next proxy server and testing internet (10s threshold)...");
-                lock (_timeRotationLock)
-                {
-                    _isLiveConnected = false;
-                }
-                var nextLive = await ForceConnectToLiveProxyAsync(null, ct);
+                // Note: Keep _activeTimedProxy in place during rotation test to prevent dropping connection or leaking IP
+                var nextLive = await ForceConnectToLiveProxyAsync(null, forceNext: true, ct: ct).ConfigureAwait(false);
                 if (nextLive == null)
                 {
                     OnLog?.Invoke("[Router] No proxy candidates with accessible internet found. Countdown paused.");
@@ -375,67 +402,102 @@ public class RotatingProxyRouter
     }
 
     /// <summary>
-    /// Forces a connection to a specific target proxy (if provided) or rotates through candidates
+    /// Forces a connection to a specific target proxy (if preferred is provided) or rotates through candidates
     /// until a proxy server is connected AND tested successfully for internet access (10s threshold).
-    /// If internet is not accessible, only then does it rotate to the next available proxy server.
-    /// Once connected and tested successfully, the rotation waits for the configured interval time.
+    /// If forceNext is true, it guarantees advancing to a candidate different from the currently active proxy.
+    /// Once connected and tested successfully, the rotation countdown is reset to the configured interval time.
     /// </summary>
-    public async Task<HarvestedProxyModel?> ForceConnectToLiveProxyAsync(HarvestedProxyModel? preferred = null, CancellationToken ct = default)
+    public async Task<HarvestedProxyModel?> ForceConnectToLiveProxyAsync(
+        HarvestedProxyModel? preferred = null, 
+        bool forceNext = false, 
+        CancellationToken ct = default)
     {
-        var pool = GetCandidatePool();
-        if (pool.Count == 0) return null;
-
-        const int internetThresholdMs = 10000; // 10 seconds threshold
-
-        // 1. If user specifically selected a preferred proxy, attempt it first
-        if (preferred != null)
+        await _connectionLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            OnLog?.Invoke($"[Router] Attempting connection to user-selected proxy {preferred.Endpoint} ({preferred.CountryCode} {preferred.FlagEmoji})...");
-            bool ok = await ConnectAndTestInternetAsync(preferred, internetThresholdMs, msg => OnLog?.Invoke(msg), ct).ConfigureAwait(false);
-            if (ok)
+            var pool = GetCandidatePool();
+            if (pool.Count == 0)
             {
-                ConfirmLiveConnected(preferred);
-                OnLog?.Invoke($"[Router] Successfully connected & verified internet access via {preferred.Endpoint}! Waiting for configured interval ({_config.RotationIntervalSeconds}s) before next rotation.");
-                return _activeTimedProxy;
+                lock (_timeRotationLock)
+                {
+                    _isLiveConnected = false;
+                    _activeTimedProxy = null;
+                }
+                return null;
             }
-            else
+
+            const int internetThresholdMs = 10000; // 10 seconds threshold
+
+            // 1. If user specifically selected a preferred proxy and forceNext is not set, attempt it first
+            if (preferred != null && !forceNext)
             {
-                OnLog?.Invoke($"[Router] Selected proxy {preferred.Endpoint} failed internet access test (10s threshold). Auto-rotating to next available proxy server...");
-                MarkUnavailable(preferred.Endpoint);
+                OnLog?.Invoke($"[Router] Attempting connection to user-selected proxy {preferred.Endpoint} ({preferred.CountryCode} {preferred.FlagEmoji})...");
+                bool ok = await ConnectAndTestInternetAsync(preferred, internetThresholdMs, msg => OnLog?.Invoke(msg), ct).ConfigureAwait(false);
+                if (ok)
+                {
+                    ConfirmLiveConnected(preferred);
+                    OnLog?.Invoke($"[Router] Successfully connected & verified internet access via {preferred.Endpoint}! Waiting for configured interval ({_config.RotationIntervalSeconds}s) before next rotation.");
+                    return _activeTimedProxy;
+                }
+                else
+                {
+                    OnLog?.Invoke($"[Router] Selected proxy {preferred.Endpoint} failed internet access test (10s threshold). Auto-rotating to next available proxy server...");
+                    MarkUnavailable(preferred.Endpoint);
+                }
             }
-        }
 
-        // 2. Rotate through candidates until finding one with verified internet access
-        var refreshedPool = GetCandidatePool();
-        int maxAttempts = Math.Min(refreshedPool.Count, 25);
+            // 2. Rotate through candidates until finding one with verified internet access
+            var refreshedPool = GetCandidatePool();
+            int maxAttempts = Math.Min(refreshedPool.Count * 2, 30);
+            string? currentEndpoint = _activeTimedProxy?.Endpoint;
 
-        for (int i = 0; i < maxAttempts; i++)
-        {
-            HarvestedProxyModel? candidate;
+            for (int i = 0; i < maxAttempts; i++)
+            {
+                HarvestedProxyModel? candidate;
+                lock (_timeRotationLock)
+                {
+                    candidate = PickRoundRobin(refreshedPool);
+                }
+                if (candidate == null) break;
+
+                // When rotating (forceNext or auto), prefer advancing to a different proxy if pool has > 1 candidate
+                if (refreshedPool.Count > 1 && !string.IsNullOrEmpty(currentEndpoint) && candidate.Endpoint.Equals(currentEndpoint, StringComparison.OrdinalIgnoreCase))
+                {
+                    lock (_timeRotationLock)
+                    {
+                        candidate = PickRoundRobin(refreshedPool);
+                    }
+                }
+                if (candidate == null) break;
+
+                bool isVerified = await ConnectAndTestInternetAsync(candidate, internetThresholdMs, msg => OnLog?.Invoke(msg), ct).ConfigureAwait(false);
+                if (isVerified)
+                {
+                    ConfirmLiveConnected(candidate);
+                    OnLog?.Invoke($"[Router] Locked onto verified live proxy: {candidate.Endpoint} ({candidate.CountryCode} {candidate.FlagEmoji}) with internet access! Waiting for configured interval ({_config.RotationIntervalSeconds}s) before next rotation.");
+                    return _activeTimedProxy;
+                }
+                else
+                {
+                    OnLog?.Invoke($"[Router] Proxy {candidate.Endpoint} internet test failed (10s threshold). Auto-rotating to next available proxy server...");
+                    MarkUnavailable(candidate.Endpoint);
+                    refreshedPool = GetCandidatePool();
+                    if (refreshedPool.Count == 0) break;
+                }
+            }
+
+            OnLog?.Invoke("[Router] Exhausted candidate pool without finding a proxy server with accessible internet.");
             lock (_timeRotationLock)
             {
-                candidate = PickRoundRobin(refreshedPool);
+                _isLiveConnected = false;
+                _activeTimedProxy = null;
             }
-            if (candidate == null) break;
-
-            bool isVerified = await ConnectAndTestInternetAsync(candidate, internetThresholdMs, msg => OnLog?.Invoke(msg), ct).ConfigureAwait(false);
-            if (isVerified)
-            {
-                ConfirmLiveConnected(candidate);
-                OnLog?.Invoke($"[Router] Locked onto verified live proxy: {candidate.Endpoint} ({candidate.CountryCode} {candidate.FlagEmoji}) with internet access! Waiting for configured interval ({_config.RotationIntervalSeconds}s) before next rotation.");
-                return _activeTimedProxy;
-            }
-            else
-            {
-                OnLog?.Invoke($"[Router] Proxy {candidate.Endpoint} internet test failed (10s threshold). Auto-rotating to next available proxy server...");
-                MarkUnavailable(candidate.Endpoint);
-                refreshedPool = GetCandidatePool();
-                if (refreshedPool.Count == 0) break;
-            }
+            return null;
         }
-
-        OnLog?.Invoke("[Router] Exhausted candidate pool without finding a proxy server with accessible internet.");
-        return null;
+        finally
+        {
+            _connectionLock.Release();
+        }
     }
 
     public List<HarvestedProxyModel> GetCandidatePool()

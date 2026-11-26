@@ -782,6 +782,30 @@
                     "progress": "All tasks completed successfully."
                 }
             ]
+        },
+        {
+            "taskId": "TASK-2026-040",
+            "userQuery": "Upon rotation of the proxy server, it does not come into effect immediately and exposes the original IP address. It should force connection when rotating the proxy server either automatically or manually.",
+            "status": "completed",
+            "createdAt": "2026-11-26T16:49:50+05:30",
+            "updatedAt": "2026-11-26T17:11:30+05:30",
+            "progress": "Delivered Milestone 39: Implemented Zero IP Leakage Guarantee and immediate forced connection on manual and automatic proxy rotation across Windows, Linux, and macOS. Eliminated direct adapter fallback in ProxyEngine, LinuxProxyEngine, and MacProxyEngine when RouteBondedTrafficThroughRotator is enabled, returning HTTP 503 / SOCKS5 0x05 instead of exposing client IP; routed plain HTTP through upstream proxy tunnel; enforced atomic hot-swap in CheckAutoRotationAsync keeping existing proxy routing active while verifying new candidate's internet access; fixed ForceRotateProxyAsync and /api/rotating-proxy/rotate-now to advance to next candidate (forceNext: true); implemented EnsureLiveConnectedAsync; added Test 12 to App.xaml.cs --verify-rotator and updated --verify-persistence across Linux and macOS (100% PASS); incremented version to 2.2.11 (Build 38); published release zip packages under publish/.",
+            "checkpoints": [
+                {
+                    "checkpointId": "CP-4001",
+                    "timestamp": "2026-11-26T16:50:30+05:30",
+                    "inputs": "Investigate root cause of original IP exposure and rotation delay.",
+                    "outputs": "Discovered direct socket fallback when _isLiveConnected is momentarily false or unready, plain HTTP requests bypassing proxy rotator, and auto-rotation dropping _isLiveConnected before verifying new proxy.",
+                    "progress": "Root cause identified and remediation planned."
+                },
+                {
+                    "checkpointId": "CP-4002",
+                    "timestamp": "2026-11-26T17:11:30+05:30",
+                    "inputs": "Implementation of Zero IP Leakage Guarantee, immediate forced rotation, atomic hot-swap, tests, packaging, and documentation.",
+                    "outputs": "Patched ProxyEngine.cs, LinuxProxyEngine.cs, MacProxyEngine.cs, RotatingProxyRouter.cs, LinuxRotatingProxyRouter.cs, MacRotatingProxyRouter.cs, MainViewModel.cs, EmbeddedDashboardServer.cs; 100% test pass on Windows, Linux, and macOS; published v2.2.11 (Build 38) release packages.",
+                    "progress": "All tasks completed successfully."
+                }
+            ]
         }
     ]
 }

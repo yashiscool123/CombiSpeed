@@ -364,7 +364,11 @@ public class EmbeddedDashboardServer
             }
             else if (path == "/api/rotating-proxy/rotate-now" && req.HttpMethod == "POST")
             {
-                var live = await (_rotatingServer?.Router?.ForceConnectToLiveProxyAsync(null) ?? Task.FromResult<HarvestedProxyModel?>(null));
+                var live = await (_rotatingServer?.Router?.ForceConnectToLiveProxyAsync(null, forceNext: true) ?? Task.FromResult<HarvestedProxyModel?>(null));
+                if (live != null)
+                {
+                    _config.RotatingProxy.RouteBondedTrafficThroughRotator = true;
+                }
                 string json = JsonSerializer.Serialize(new { status = live != null ? "Rotated & Connected" : "Rotated (No live response)", active = live?.Endpoint, country = live?.CountryCode, flag = live?.FlagEmoji });
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
                 res.ContentType = "application/json";

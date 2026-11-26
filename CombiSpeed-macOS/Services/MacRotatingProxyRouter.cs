@@ -57,6 +57,8 @@ public class MacRotatingProxyRouter
     public long SuccessfulRotations;
     public long FailedRotations;
 
+    private readonly SemaphoreSlim _connectionLock = new(1, 1);
+
     public MacRotatingProxyRouter(MacProxyValidator validator, RotatingProxyConfigModel config, MacLoadBalancer loadBalancer)
     {
         _validator = validator;
@@ -90,6 +92,24 @@ public class MacRotatingProxyRouter
         return _activeTimedProxy;
     }
 
+    public async Task<HarvestedProxyModel?> ForceRotateAsync(CancellationToken ct = default)
+    {
+        return await ForceConnectToLiveProxyAsync(null, forceNext: true, ct: ct).ConfigureAwait(false);
+    }
+
+    public async Task<HarvestedProxyModel?> EnsureLiveConnectedAsync(CancellationToken ct = default)
+    {
+        lock (_timeRotationLock)
+        {
+            if (_isLiveConnected && _activeTimedProxy != null && _activeTimedProxy.IsHealthy)
+            {
+                return _activeTimedProxy;
+            }
+        }
+
+        return await ForceConnectToLiveProxyAsync(null, forceNext: false, ct: ct).ConfigureAwait(false);
+    }
+
     public async Task CheckAutoRotationAsync(CancellationToken ct = default)
     {
         if (_config.Strategy != RotationStrategy.TimeBasedInterval) return;
@@ -101,11 +121,8 @@ public class MacRotatingProxyRouter
             _isAutoRotating = true;
             try
             {
-                lock (_timeRotationLock)
-                {
-                    _isLiveConnected = false;
-                }
-                await ForceConnectToLiveProxyAsync(null, ct);
+                // Keep active proxy routing in place during verification to prevent connection drops or IP leakage
+                await ForceConnectToLiveProxyAsync(null, forceNext: true, ct: ct);
             }
             finally
             {
@@ -330,57 +347,91 @@ public class MacRotatingProxyRouter
     /// <summary>
     /// Forces a connection to a specific target proxy (if provided) or rotates through candidates
     /// until a proxy server is connected AND tested successfully for internet access (10s threshold).
-    /// If internet is not accessible, only then does it rotate to the next available proxy server.
+    /// If forceNext is true, it guarantees advancing to a candidate different from the currently active proxy.
     /// Once connected and tested successfully, the rotation waits for the configured interval time.
     /// </summary>
-    public async Task<HarvestedProxyModel?> ForceConnectToLiveProxyAsync(HarvestedProxyModel? preferred = null, CancellationToken ct = default)
+    public async Task<HarvestedProxyModel?> ForceConnectToLiveProxyAsync(
+        HarvestedProxyModel? preferred = null, 
+        bool forceNext = false, 
+        CancellationToken ct = default)
     {
-        var pool = GetCandidatePool();
-        if (pool.Count == 0) return null;
-
-        const int internetThresholdMs = 10000;
-
-        if (preferred != null)
+        await _connectionLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            bool ok = await ConnectAndTestInternetAsync(preferred, internetThresholdMs, null, ct).ConfigureAwait(false);
-            if (ok)
+            var pool = GetCandidatePool();
+            if (pool.Count == 0)
             {
-                ConfirmLiveConnected(preferred);
-                return _activeTimedProxy;
+                lock (_timeRotationLock)
+                {
+                    _isLiveConnected = false;
+                    _activeTimedProxy = null;
+                }
+                return null;
             }
-            else
+
+            const int internetThresholdMs = 10000;
+
+            if (preferred != null && !forceNext)
             {
-                MarkUnavailable(preferred.Endpoint);
+                bool ok = await ConnectAndTestInternetAsync(preferred, internetThresholdMs, null, ct).ConfigureAwait(false);
+                if (ok)
+                {
+                    ConfirmLiveConnected(preferred);
+                    return _activeTimedProxy;
+                }
+                else
+                {
+                    MarkUnavailable(preferred.Endpoint);
+                }
             }
-        }
 
-        var refreshedPool = GetCandidatePool();
-        int maxAttempts = Math.Min(refreshedPool.Count, 25);
+            var refreshedPool = GetCandidatePool();
+            int maxAttempts = Math.Min(refreshedPool.Count * 2, 30);
+            string? currentEndpoint = _activeTimedProxy?.Endpoint;
 
-        for (int i = 0; i < maxAttempts; i++)
-        {
-            HarvestedProxyModel? candidate;
+            for (int i = 0; i < maxAttempts; i++)
+            {
+                HarvestedProxyModel? candidate;
+                lock (_timeRotationLock)
+                {
+                    candidate = PickRoundRobin(refreshedPool);
+                }
+                if (candidate == null) break;
+
+                if (refreshedPool.Count > 1 && !string.IsNullOrEmpty(currentEndpoint) && candidate.Endpoint.Equals(currentEndpoint, StringComparison.OrdinalIgnoreCase))
+                {
+                    lock (_timeRotationLock)
+                    {
+                        candidate = PickRoundRobin(refreshedPool);
+                    }
+                }
+                if (candidate == null) break;
+
+                bool isVerified = await ConnectAndTestInternetAsync(candidate, internetThresholdMs, null, ct).ConfigureAwait(false);
+                if (isVerified)
+                {
+                    ConfirmLiveConnected(candidate);
+                    return _activeTimedProxy;
+                }
+                else
+                {
+                    MarkUnavailable(candidate.Endpoint);
+                    refreshedPool = GetCandidatePool();
+                    if (refreshedPool.Count == 0) break;
+                }
+            }
+
             lock (_timeRotationLock)
             {
-                candidate = PickRoundRobin(refreshedPool);
+                _isLiveConnected = false;
+                _activeTimedProxy = null;
             }
-            if (candidate == null) break;
-
-            bool isVerified = await ConnectAndTestInternetAsync(candidate, internetThresholdMs, null, ct).ConfigureAwait(false);
-            if (isVerified)
-            {
-                ConfirmLiveConnected(candidate);
-                return _activeTimedProxy;
-            }
-            else
-            {
-                MarkUnavailable(candidate.Endpoint);
-                refreshedPool = GetCandidatePool();
-                if (refreshedPool.Count == 0) break;
-            }
+            return null;
         }
-
-        return null;
+        finally
+        {
+            _connectionLock.Release();
+        }
     }
 
     public List<HarvestedProxyModel> GetCandidatePool()

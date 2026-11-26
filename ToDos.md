@@ -548,3 +548,14 @@
 - [x] Increment semantic version to 2.2.10 and versionCode to 37 across all platform definitions.
 - [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.10-win-x64.zip`, `CombiSpeed-v2.2.10-linux-x64.zip`, `CombiSpeed-v2.2.10-macos-x64.zip`) under `publish/`.
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## [Milestone 39] - Immediate Forced Rotation & Zero IP Leakage Protection (v2.2.11)
+- [x] Implement Zero IP Leakage Guarantee in `ProxyEngine.cs`, `LinuxProxyEngine.cs`, and `MacProxyEngine.cs`: strictly block direct fallback when `RouteBondedTrafficThroughRotator` is enabled, returning HTTP 503 / SOCKS5 0x05 rather than exposing client IP.
+- [x] Route plain HTTP requests (`GET`, `POST`, etc.) through upstream rotating proxy tunnel across Windows, Linux, and macOS.
+- [x] Enforce atomic hot-swap during auto-rotation in `CheckAutoRotationAsync`, preserving existing proxy routing while probing next candidate for 10s internet accessibility.
+- [x] Fix manual rotation in `MainViewModel.cs` (`ForceRotateProxyAsync`) and `CyberpunkSpa.cs` (`/api/rotating-proxy/rotate-now`) to explicitly advance to the next candidate (`forceNext: true`), verify internet access within 10s, lock connection, refresh GeoIP identity, and reset countdown.
+- [x] Implement `EnsureLiveConnectedAsync` for fast-path active proxy verification and pre-flight connectivity across Windows, Linux, and macOS.
+- [x] Add Test 12 in `App.xaml.cs` `--verify-rotator` self-test suite and update `--verify-persistence` across Linux and macOS (100% PASS).
+- [x] Increment semantic version to 2.2.11 and versionCode to 38 across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
+- [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.11-win-x64.zip`, `CombiSpeed-v2.2.11-linux-x64.zip`, `CombiSpeed-v2.2.11-macos-x64.zip`) under `publish/`.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).

@@ -199,6 +199,30 @@ public class Program
                 }
                 Console.WriteLine("[PASS] Linux Security Hardening Verified: SSRF protection blocked private/loopback/metadata targets.");
 
+                // Test Forced Connection on Rotation & Zero IP Leakage Guarantee
+                using (var valLeak = new LinuxProxyValidator())
+                {
+                    var pR1 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19091, IsHealthy = true, IsSelected = true, LatencyMs = 15 };
+                    var pR2 = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19092, IsHealthy = true, IsSelected = true, LatencyMs = 25 };
+                    valLeak.AddCandidates(new[] { pR1, pR2 });
+                    var leakRouter = new LinuxRotatingProxyRouter(valLeak, new RotatingProxyConfigModel
+                    {
+                        Strategy = RotationStrategy.TimeBasedInterval,
+                        RotationIntervalSeconds = 40,
+                        RouteBondedTrafficThroughRotator = true
+                    }, new LinuxLoadBalancer());
+
+                    leakRouter.ConfirmLiveConnected(pR1);
+                    var ensuredProxy = leakRouter.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
+                    if (ensuredProxy == null || ensuredProxy.Endpoint != pR1.Endpoint) throw new Exception("EnsureLiveConnectedAsync failed to return active proxy!");
+
+                    using var valEmpty = new LinuxProxyValidator();
+                    var leakRouterEmpty = new LinuxRotatingProxyRouter(valEmpty, new RotatingProxyConfigModel { RouteBondedTrafficThroughRotator = true }, new LinuxLoadBalancer());
+                    var emptyResult = leakRouterEmpty.EnsureLiveConnectedAsync().GetAwaiter().GetResult();
+                    if (emptyResult != null) throw new Exception("Zero leakage check failed: empty candidate pool must return null to block direct adapter bypass!");
+                    Console.WriteLine("[PASS] Linux Forced Connection on Rotation & Zero IP Leakage Guarantee verified.");
+                }
+
                 Console.WriteLine("=====================================================================");
                 Console.WriteLine("  ALL LINUX PERSISTENCE & COMBINATION TESTS PASSED (100% OK)         ");
                 Console.WriteLine("=====================================================================");

@@ -1,5 +1,23 @@
 # Release Notes
 
+## [2.2.11] - 2026-11-26 - Immediate Forced Rotation & Zero IP Leakage Protection Release
+
+### 🚀 Highlights & Engineering Advancements
+- **🛡️ Zero IP Leakage Guarantee (`RouteBondedTrafficThroughRotator`)**:
+  - **Direct Socket Fallback Elimination**: Fixed a critical leak vulnerability where any temporary non-connected state during proxy rotation (`_isLiveConnected = false`) or initial start caused `ProxyEngine`, `LinuxProxyEngine`, and `MacProxyEngine` to fall through into a direct socket connection (`targetSocket.Bind(new IPEndPoint(localIp, 0))`), inadvertently exposing the client's real public IP address.
+  - **Strict Proxy Error Enforcement**: When `RouteBondedTrafficThroughRotator` is enabled, direct socket connections to target endpoints are completely blocked. If rotating proxies are unready or all candidate proxies fail the 10-second internet verification, the engines return an explicit HTTP 503 Service Unavailable / SOCKS5 0x05 Connection Refused rather than falling back to direct Multi-WAN adapter binding.
+  - **Plain HTTP Proxy Tunneling**: Routed plain HTTP requests (`GET`, `POST`, etc.) through the upstream rotating proxy tunnel via `EstablishUpstreamProxyTunnelAsync` across Windows, Linux, and macOS, eliminating previous direct adapter bypass on non-CONNECT HTTP traffic.
+- **⚡ Immediate Forced Connection on Rotation (Manual & Auto)**:
+  - **Atomic Hot-Swap Rotation**: Fixed gap during automatic rotation in `CheckAutoRotationAsync` across all platforms by keeping active proxy routing intact while the new proxy candidate is probed and verified for internet access (10s threshold). Sockets atomically transition once the new proxy is confirmed live.
+  - **Manual Rotate Now Candidate Advance**: Fixed `MainViewModel.cs` `ForceRotateProxyAsync` and `CyberpunkSpa.cs` `/api/rotating-proxy/rotate-now` which previously reconnected to the highlighted `SelectedProxyRow`. Rotation now explicitly advances to the next candidate in the pool (`forceNext: true`), ensuring `candidate.Endpoint != _activeTimedProxy?.Endpoint`.
+  - **Immediate Identity & UI Refresh**: Upon rotation, immediately updates `ActiveProxyDisplay`, triggers `ResolveGeoIpAsync(forceRefresh: true, proxy: live)` to resolve the new public IP and flag emoji, and resets the rotation interval countdown.
+  - **Concurrency Synchronization**: Added `SemaphoreSlim _connectionLock` in `RotatingProxyRouter`, `LinuxRotatingProxyRouter`, and `MacRotatingProxyRouter` to guarantee thread-safe candidate verification and atomic live confirmation.
+  - **Pre-Flight Proxy Verification (`EnsureLiveConnectedAsync`)**: Added `EnsureLiveConnectedAsync` to fast-path active live proxies for in-flight requests and proactively establish a live connection with verified internet before dispatching traffic.
+- **🧪 Automated Verification**:
+  - Added Test 12 in `App.xaml.cs` `--verify-rotator` self-test suite and updated `--verify-persistence` across Windows, Linux, and macOS to verify immediate forced rotation, atomic active proxy switching, interval reset, and zero IP leakage guarantee on empty/failing pools. All test suites passed with **100% SUCCESS**.
+
+---
+
 ## [2.2.10] - 2026-11-26 - Security Hardening, Vulnerability Remediation & Exploit Mitigation Release
 
 ### 🚀 Highlights & Engineering Advancements
