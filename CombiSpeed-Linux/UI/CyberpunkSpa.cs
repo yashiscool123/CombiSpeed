@@ -1529,6 +1529,7 @@ public static class CyberpunkSpa
         let currentSortField = 'latency';
         let currentSortDirection = 'asc';
         let knownSources = new Set();
+        let lastSettledProxyEndpoint = null;
 
         async function fetchRotator() {
             try {
@@ -1564,6 +1565,12 @@ public static class CyberpunkSpa
                     if (chkCombine) chkCombine.checked = !!st.combineAdaptersWithProxy;
                 }
                 currentActiveProxy = st.activeProxy || '';
+
+                // Event-driven GeoIP identity detection: only detect once upon proxy change / rotation
+                if (currentActiveProxy !== lastSettledProxyEndpoint) {
+                    lastSettledProxyEndpoint = currentActiveProxy;
+                    fetchGeoIp();
+                }
 
                 if (document.getElementById('rotationCountdownBadge')) {
                     const badge = document.getElementById('rotationCountdownBadge');
@@ -1832,6 +1839,7 @@ public static class CyberpunkSpa
             try {
                 const res = await fetch('/api/rotating-proxy/disconnect', { method: 'POST' });
                 const data = await res.json();
+                lastSettledProxyEndpoint = null;
                 fetchRotator();
                 fetchGeoIp(true);
             } catch(e) {}
@@ -1850,7 +1858,8 @@ public static class CyberpunkSpa
 
         async function fetchGeoIp(force = false) {
             try {
-                const res = await fetch('/api/geoip');
+                const url = force ? '/api/geoip?force=true' : '/api/geoip';
+                const res = await fetch(url);
                 const data = await res.json();
                 if (data) {
                     if (document.getElementById('geoFlagBox')) document.getElementById('geoFlagBox').innerText = data.FlagEmoji || '🌐';

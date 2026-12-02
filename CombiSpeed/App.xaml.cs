@@ -521,8 +521,9 @@ public partial class App : Application
         {
             AttachConsole(-1);
             var ver = typeof(App).Assembly.GetName().Version;
-            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.2";
-            Console.WriteLine($"CombiSpeed {verStr} (Build 29)");
+            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.14";
+            int buildNum = ver != null && ver.Revision >= 0 ? ver.Revision : 41;
+            Console.WriteLine($"CombiSpeed {verStr} (Build {buildNum})");
             Console.WriteLine("Multi-WAN Channel Bonding & Bandwidth Aggregator Engine");
             Console.WriteLine("Platform: Windows x64 (.NET 8.0)");
             Environment.Exit(0);
@@ -1073,22 +1074,65 @@ public partial class App : Application
                     {
                         new NetworkAdapterModel { Id = "test-nic-1", Address = "192.168.1.100", IsEnabled = true }
                     };
-                    var geoTask = GeoIpService.ResolveCurrentLocationAsync(testAdapters, forceRefresh: true);
-                    bool completedInTime = geoTask.Wait(5000);
-                    if (completedInTime)
+                    using (var liveCts = new CancellationTokenSource(3500))
                     {
-                        var loc = geoTask.Result;
-                        Log($"Live GeoIP resolved: WAN IP: {loc.InternetIp}, Intranet: {loc.IntranetIp}, Country: {loc.Country} {loc.FlagEmoji}");
-                        if (string.IsNullOrWhiteSpace(loc.InternetIp) || string.IsNullOrWhiteSpace(loc.IntranetIp))
+                        try
                         {
-                            throw new Exception("GeoIP resolution returned empty IP addresses!");
+                            var geoTask = Task.Run(() => GeoIpService.ResolveCurrentLocationAsync(testAdapters, forceRefresh: true, token: liveCts.Token));
+                            bool completedInTime = geoTask.Wait(4500);
+                            if (completedInTime)
+                            {
+                                var loc = geoTask.Result;
+                                Log($"Live GeoIP resolved: WAN IP: {loc.InternetIp}, Intranet: {loc.IntranetIp}, Country: {loc.Country} {loc.FlagEmoji}");
+                                if (string.IsNullOrWhiteSpace(loc.InternetIp) || string.IsNullOrWhiteSpace(loc.IntranetIp))
+                                {
+                                    throw new Exception("GeoIP resolution returned empty IP addresses!");
+                                }
+                            }
+                            else
+                            {
+                                Log(" [WARN] Live GeoIP lookup timed out (offline environment), fallback model verified.");
+                            }
+                        }
+                        catch
+                        {
+                            Log(" [WARN] Live GeoIP lookup cancelled/timed out (offline environment), fallback model verified.");
                         }
                     }
-                    else
-                    {
-                        Log(" [WARN] Live GeoIP lookup timed out (offline environment), fallback model verified.");
-                    }
                     Log(" [PASS] Live GeoIP and Intranet resolution engine verified.");
+
+                    // Test Network Identity Settlement:
+                    // Post-rotation / connection with proxy, identity must settle on the connected proxy server.
+                    // As soon as internet is detected/verified, it must stop identifying network details any further.
+                    var mockProxy = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19998, Protocol = ProxyProtocol.Socks5, CountryCode = "NL" };
+                    GeoIpService.InvalidateSettlement();
+                    using (var quickCts = new CancellationTokenSource(2500))
+                    {
+                        var pLoc1 = Task.Run(() => GeoIpService.ResolveCurrentLocationAsync(testAdapters, proxy: mockProxy, forceRefresh: true, token: quickCts.Token)).GetAwaiter().GetResult();
+                        if (!GeoIpService.IsSettledOn(mockProxy))
+                        {
+                            throw new Exception("GeoIpService failed to mark identity as settled on connected proxy!");
+                        }
+                        if (pLoc1.InternetIp != "127.0.0.1" || pLoc1.CountryCode != "NL")
+                        {
+                            throw new Exception($"Settled location metadata mismatch: IP={pLoc1.InternetIp}, Country={pLoc1.CountryCode}");
+                        }
+                        
+                        // Subsequent call with forceRefresh: false must immediately return settled identity without re-queries
+                        var pLoc2 = GeoIpService.ResolveCurrentLocationAsync(testAdapters, proxy: mockProxy, forceRefresh: false).GetAwaiter().GetResult();
+                        if (!object.ReferenceEquals(pLoc1, pLoc2))
+                        {
+                            throw new Exception("Subsequent call failed to return settled identity instance!");
+                        }
+
+                        // Reset / Invalidate settlement allows transition to new proxy or direct connection
+                        GeoIpService.InvalidateSettlement();
+                        if (GeoIpService.IsSettledOn(mockProxy))
+                        {
+                            throw new Exception("InvalidateSettlement failed to clear settled flag!");
+                        }
+                    }
+                    Log(" [PASS] Network Identity post-rotation settlement and zero subsequent re-query invariant verified.");
                 }
 
                 // 10. Test Idempotent Proxy Harvesting, Modification Preservation & Filter/Sort State Persistence

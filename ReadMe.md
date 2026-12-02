@@ -4,7 +4,7 @@
 ![Linux](https://img.shields.io/badge/Linux-Ubuntu%20%7C%20Debian%20%7C%20Fedora%20%7C%20Arch-FCC624?style=for-the-badge&logo=linux&logoColor=black)
 ![macOS](https://img.shields.io/badge/macOS-10.15%2B%20(x64%20%7C%20arm64)-000000?style=for-the-badge&logo=apple)
 ![.NET Version](https://img.shields.io/badge/.NET-8.0%20LTS-512BD4?style=for-the-badge&logo=dotnet)
-![Version](https://img.shields.io/badge/Version-v2.2.13%20(Build%2040)-38BDF8?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v2.2.14%20(Build%2041)-38BDF8?style=for-the-badge)
 ![Accessibility](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA-10B981?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-00F0FF?style=for-the-badge)
 
@@ -65,8 +65,8 @@ CombiSpeed operates as an asynchronous, multi-threaded aggregation and traffic-s
    - **Explicit Proxy Disconnect**: Click `🔌 Disconnect` to immediately clear upstream proxy routing and route traffic directly through multi-adapter bonded WAN.
    - **Combine Adapters with Proxy Toggle**: Users can choose to bond multiple network adapters with proxy tunnels, or route proxy traffic directly over a single primary adapter without combining adapter speeds.
 
-10. **Live Intranet & Internet Geo-Location Identity Resolution**:
-   Continuously monitors and resolves real-time network identity with dual-provider fast fallback (`http://ip-api.com/json/`, `https://ipwho.is/`, `https://api.ipify.org?format=text`), displaying local intranet IP aggregation, public Internet WAN IP, city, region, country, ISP/ASN, and dynamic Unicode country flag emojis (e.g. 🇮🇳, 🇺🇸, 🇩🇪, 🇬🇧, 🇯🇵).
+10. **Live Intranet & Internet Geo-Location Identity Resolution (Event-Driven Settlement in v2.2.14)**:
+   Resolves and displays real-time network identity (local intranet IP aggregation, public Internet WAN IP, city, region, country, ISP/ASN, and dynamic Unicode country flag emojis e.g. 🇮🇳, 🇺🇸, 🇩🇪, 🇬🇧, 🇯🇵) using fast multi-provider lookup (`http://ip-api.com/json/`, `https://ipwho.is/`, `https://api.ipify.org?format=text`). Once internet reachability is confirmed post-rotation or connection change, Network Identity **settles immediately on the connected proxy server** and **halts all further network detection** until a genuine triggering event occurs (proxy rotation, disconnect/reconnect, failure drop, or manual `⟳ Refresh Identity`).
 
 10. **Automated Idempotent Rotating Proxy Harvester & State Persistence**:
     Scrapes, parses, and validates thousands of proxy candidate nodes from 255+ curated open-source feeds across HTTP, HTTPS, SOCKS4, and SOCKS5 in **strict Idempotence mode** ($f(f(x)) = f(x)$). Eliminates duplicate insertions, preserves user checkbox selections (`IsSelected`) and verified benchmarks across repeated harvests. Automatically persists all harvested candidates, user selections, and active UI filters & sorting configurations (`proxy_state.json`), restoring the exact interface state seamlessly upon application restart.
@@ -361,9 +361,9 @@ dotnet publish CombiSpeed-macOS/CombiSpeed.macOS.csproj -c Release -r osx-x64 --
 ```
 
 ### Published Packages
-- **Windows**: `publish/CombiSpeed-v2.2.12-win-x64.zip`
-- **Linux**: `publish/CombiSpeed-v2.2.12-linux-x64.zip`
-- **macOS**: `publish/CombiSpeed-v2.2.12-macos-x64.zip`
+- **Windows**: `publish/CombiSpeed-v2.2.14-win-x64.zip`
+- **Linux**: `publish/CombiSpeed-v2.2.14-linux-x64.zip`
+- **macOS**: `publish/CombiSpeed-v2.2.14-macos-x64.zip`
 
 ---
 

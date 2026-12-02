@@ -13,8 +13,9 @@ public class Program
         if (args.Any(a => a.Equals("--version", StringComparison.OrdinalIgnoreCase) || a.Equals("-v", StringComparison.OrdinalIgnoreCase)))
         {
             var ver = typeof(Program).Assembly.GetName().Version;
-            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.4";
-            Console.WriteLine($"CombiSpeed {verStr} (Build 31) - macOS Edition");
+            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.14";
+            int buildNum = ver != null && ver.Revision >= 0 ? ver.Revision : 41;
+            Console.WriteLine($"CombiSpeed {verStr} (Build {buildNum}) - macOS Edition");
             Console.WriteLine("Multi-WAN Channel Bonding & Dynamic Bandwidth QoS Shaper");
             Console.WriteLine("Platform: macOS x64/arm64 (.NET 8.0)");
             return;
@@ -236,10 +237,22 @@ public class Program
                     if (unverified != null) throw new Exception("SelectUpstreamProxy must return null when not live connected under TimeBasedInterval!");
 
                     // Safe GeoIP Shield verification
-                    var offlineP = new HarvestedProxyModel { Host = "192.0.2.254", Port = 9999, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
+                    var offlineP = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19998, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
                     var mockNics = new List<NetworkAdapterModel> { new NetworkAdapterModel { Id = "test-nic", IpAddress = "127.0.0.1", IsEnabled = true } };
-                    var geoShield = MacGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP).GetAwaiter().GetResult();
-                    if (geoShield.InternetIp != "192.0.2.254") throw new Exception("MacGeoIpService leaked IP or failed to use proxy properties on timeout!");
+                    using var quickCts = new CancellationTokenSource(1500);
+                    var geoShield = MacGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP, token: quickCts.Token).GetAwaiter().GetResult();
+                    if (geoShield.InternetIp != "127.0.0.1") throw new Exception("MacGeoIpService leaked IP or failed to use proxy properties on timeout!");
+
+                    // Test Network Identity Settlement:
+                    if (!MacGeoIpService.IsSettledOn(offlineP))
+                        throw new Exception("MacGeoIpService failed to mark identity as settled on connected proxy!");
+                    var settledGeo2 = MacGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP, forceRefresh: false).GetAwaiter().GetResult();
+                    if (!object.ReferenceEquals(geoShield, settledGeo2))
+                        throw new Exception("MacGeoIpService failed to return settled identity without re-querying!");
+                    MacGeoIpService.InvalidateSettlement();
+                    if (MacGeoIpService.IsSettledOn(offlineP))
+                        throw new Exception("MacGeoIpService.InvalidateSettlement failed to reset state!");
+                    Console.WriteLine("[PASS] macOS Network Identity post-rotation settlement and zero subsequent re-query invariant verified.");
                     Console.WriteLine("[PASS] macOS Forced Connection on Rotation & Zero IP Leakage Guarantee verified.");
                 }
 

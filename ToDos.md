@@ -582,3 +582,14 @@
 - [x] Increment semantic version to 2.2.13 and versionCode to 40 across all platform definitions (`version.json`, `.csproj`, `Install-CombiSpeed.bat`).
 - [x] Rebuild Release binaries and package standalone release archives (`CombiSpeed-v2.2.13-win-x64.zip`, `CombiSpeed-v2.2.13-linux-x64.zip`, `CombiSpeed-v2.2.13-macos-x64.zip`) under `publish/`.
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## [Milestone 42] - Event-Driven Network Identity & Live Geo-Location Settlement (v2.2.14)
+- [x] Eliminate `proxy == null` cache bypass and add strict settlement state (`_isSettled`, `_settledTargetKey`, `IsSettledOn`, `InvalidateSettlement`) across `GeoIpService.cs`, `LinuxGeoIpService.cs`, and `MacGeoIpService.cs`.
+- [x] Pre-seed verified proxy identity metadata and perform at most one remote enrichment query before halting all further Network Identity detection until a genuine triggering event occurs.
+- [x] Add `.ConfigureAwait(false)` across all awaits in `GeoIpService.cs` to prevent WPF UI Dispatcher deadlocks.
+- [x] Gate `MainViewModel.cs` (`OnTimedRotation`, `ForceConnectSelectedOrNextAsync`, `DisconnectCurrentProxy`, `RefreshGeoIpCommand`, `ResolveGeoIpAsync`) with `IsSettledOn` and `InvalidateSettlement`.
+- [x] Gate `EmbeddedDashboardServer.cs` and `CyberpunkSpa.cs` (Linux & macOS) with event-driven `lastSettledProxyEndpoint` checks and `/api/geoip?force=true` support.
+- [x] Expand `--verify-rotator` (Windows) and `--verify-persistence` (Linux & macOS) tests with settlement and `InvalidateSettlement` assertions (100% PASS).
+- [x] Increment semantic version to `2.2.14` and `versionCode` to `41` across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
+- [x] Rebuild Release binaries, create tag `v2.2.14`, publish GitHub Release (without binaries), and update GitHub repository summary.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).

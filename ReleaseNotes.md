@@ -1,5 +1,24 @@
 # Release Notes
 
+## [2.2.14] - 2026-12-02 - Event-Driven Network Identity Settlement Release
+
+### 🚀 Highlights & Engineering Advancements
+- **🎯 Event-Driven Network Identity & Live Geo-Location Settlement**:
+  - **Eliminated Continuous Identity Flickering & Re-Polling**: Previously, `GeoIpService.cs`, `LinuxGeoIpService.cs`, and `MacGeoIpService.cs` bypassed response caching whenever an active proxy was present (`&& proxy == null`), causing every status check, rotation event, and UI refresh to re-query external GeoIP APIs (`ip-api.com`, `ipwho.is`), trigger rate limits/timeouts, and continuously spin or oscillate Network Identity.
+  - **Strict Settlement Invariant (`_isSettled` / `_settledTargetKey`)**: Added state settlement tracking across all three OS platforms (`GeoIpService`, `LinuxGeoIpService`, `MacGeoIpService`). As soon as internet reachability is verified post-rotation or connection change, Network Identity pre-seeds verified proxy metadata (`Host`, `CountryCode`, `FlagEmoji`, protocol upstream), executes at most one fast remote enrichment lookup, locks `_isSettled = true` on `proxy.Endpoint`, and **stops identifying network details any further**. All subsequent calls with `forceRefresh: false` return the settled identity immediately with zero external requests.
+  - **Strictly Event-Driven Identity Resets**: Added `InvalidateSettlement()` and `IsSettledOn(proxy)` helpers wired into `MainViewModel.cs` (Windows) and `EmbeddedDashboardServer.cs` / `CyberpunkSpa.cs` (Linux & macOS). Identity detection now triggers **only** upon genuine network transition events:
+    1. Proxy rotation to a different endpoint (`OnTimedRotation` / `ForceRotateAsync`)
+    2. Proxy connection or failover reconnect (`ForceConnectToLiveProxyAsync`)
+    3. Proxy disconnect / drop (`DisconnectProxy` / empty candidate pool)
+    4. Explicit user action clicking `⟳ Refresh Identity` (`forceRefresh: true`)
+  - **Cross-Platform Web SPA Gating**: Updated `CyberpunkSpa.cs` across Linux and macOS to track `lastSettledProxyEndpoint` so periodic `fetchRotator()` polling triggers `/api/geoip` only when `st.activeProxy` actually changes.
+  - **WPF UI Thread Deadlock Elimination**: Added `.ConfigureAwait(false)` across all awaits in `GeoIpService.cs` to guarantee non-blocking resolution even from synchronous test harnesses or dispatcher threads.
+- **🧪 Automated Verification**:
+  - Expanded `--verify-rotator` (Windows) and `--verify-persistence` (Linux & macOS) to verify that post-rotation identity settles on the connected proxy server, returns identical settled object references with zero re-queries on subsequent checks, and resets cleanly via `InvalidateSettlement()`.
+  - Verified 100% pass rate across all Windows, Linux, and macOS self-test suites (`--verify-rotator`, `--verify-persistence`, `--verify-throttling`).
+
+---
+
 ## [2.2.13] - 2026-11-26 - Strictly Enforced Dropdown Interval Auto-Rotation Release
 
 ### 🚀 Highlights & Engineering Advancements

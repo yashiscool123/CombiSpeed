@@ -61,7 +61,16 @@ public class EmbeddedDashboardServer
             {
                 if (proxy != null)
                 {
-                    _ = LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, proxy, forceRefresh: true);
+                    if (!LinuxGeoIpService.IsSettledOn(proxy))
+                    {
+                        LinuxGeoIpService.InvalidateSettlement();
+                        _ = LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, proxy, forceRefresh: true);
+                    }
+                }
+                else
+                {
+                    LinuxGeoIpService.InvalidateSettlement();
+                    _ = LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, null, forceRefresh: true);
                 }
             };
         }
@@ -224,6 +233,7 @@ public class EmbeddedDashboardServer
             }
             else if (path == "/api/geoip")
             {
+                bool forceRefresh = req.QueryString["force"] == "true";
                 var activeProxy = _rotatingServer?.Router?.ActiveTimedProxy;
                 IpGeoLocationModel loc;
                 if (_config.RotatingProxy.RouteBondedTrafficThroughRotator && activeProxy == null)
@@ -239,7 +249,7 @@ public class EmbeddedDashboardServer
                 }
                 else
                 {
-                    loc = await LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, activeProxy);
+                    loc = await LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, activeProxy, forceRefresh: forceRefresh);
                 }
                 string json = JsonSerializer.Serialize(loc);
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
@@ -446,6 +456,8 @@ public class EmbeddedDashboardServer
             else if (path == "/api/rotating-proxy/disconnect" && req.HttpMethod == "POST")
             {
                 _rotatingServer?.Router?.DisconnectProxy();
+                LinuxGeoIpService.InvalidateSettlement();
+                _ = LinuxGeoIpService.ResolveCurrentLocationAsync(_adapters, null, forceRefresh: true);
                 string json = JsonSerializer.Serialize(new { status = "Disconnected", active = (string?)null });
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
                 res.ContentType = "application/json";

@@ -854,6 +854,30 @@
                     "progress": "Milestone 41 completed successfully."
                 }
             ]
+        },
+        {
+            "taskId": "TASK-2026-043",
+            "userQuery": "\"Network Identity and Live Geo Location\" keeps rotating constantly instead of settling on the connected proxy server post rotation. It should only detect Network Identity once the connection drops / fails / reconnects / proxy rotates. As soon as internet is detected post the proxy rotation / connection change then it should stop identifying Network details any further until a triggering event like proxy server change / connection happens. Create and tag a new release, commit all the code in the main branch. Update the project summary in Github.",
+            "status": "completed",
+            "createdAt": "2026-11-26T22:11:01+05:30",
+            "updatedAt": "2026-12-02T17:43:00+05:30",
+            "progress": "Delivered Milestone 42: Event-Driven Network Identity Settlement (v2.2.14 Build 41). Fixed GeoIpService, LinuxGeoIpService, and MacGeoIpService to settle immediately upon internet verification post-rotation/connection and halt further queries until proxy change, drop, disconnect, or manual refresh. Added .ConfigureAwait(false) to prevent UI Dispatcher deadlocks. Wired event-driven triggers across MainViewModel, EmbeddedDashboardServer, and CyberpunkSpa. Verified 100% pass across all Windows, Linux, and macOS self-tests; incremented version to 2.2.14 (Build 41); updated documentation, GitHub project summary, tag v2.2.14, and GitHub release.",
+            "checkpoints": [
+                {
+                    "checkpointId": "CP-4301",
+                    "timestamp": "2026-11-26T22:20:30+05:30",
+                    "inputs": "Audited GeoIpService, LinuxGeoIpService, MacGeoIpService, MainViewModel, EmbeddedDashboardServer, and CyberpunkSpa for continuous identity flickering.",
+                    "outputs": "Implemented _isSettled/_settledTargetKey state settlement, IsSettledOn/InvalidateSettlement helpers, event-driven triggers across Windows WPF and Linux/macOS Web SPAs, and settlement test assertions.",
+                    "progress": "Implementation complete."
+                },
+                {
+                    "checkpointId": "CP-4302",
+                    "timestamp": "2026-12-02T17:43:00+05:30",
+                    "inputs": "Fixed DispatcherSynchronizationContext deadlock in GeoIpService with ConfigureAwait(false), ran all verification suites on Windows/Linux/macOS, bumped version to 2.2.14 (Build 41), and updated docs.",
+                    "outputs": "100% PASS on Windows (--verify-rotator, --verify-persistence, --verify-throttling), Linux, and macOS; version 2.2.14 (Build 41) prepared for release tag and GitHub summary update.",
+                    "progress": "All tasks completed successfully."
+                }
+            ]
         }
     ]
 }

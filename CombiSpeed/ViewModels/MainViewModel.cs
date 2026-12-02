@@ -124,8 +124,9 @@ public class MainViewModel : INotifyPropertyChanged
         get
         {
             var ver = typeof(MainViewModel).Assembly.GetName().Version;
-            var verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.4";
-            return $"{verStr} (Build 31)";
+            var verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.14";
+            int buildNum = ver != null && ver.Revision >= 0 ? ver.Revision : 41;
+            return $"{verStr} (Build {buildNum})";
         }
     }
 
@@ -390,7 +391,11 @@ public class MainViewModel : INotifyPropertyChanged
         SelectFastProxiesCommand = new RelayCommand(SelectFastProxies);
         ForceRotateCommand = new RelayCommand(async () => await ForceRotateProxyAsync());
         ForceConnectSelectedOrNextCommand = new RelayCommand<HarvestedProxyModel>(async (proxy) => await ForceConnectSelectedOrNextAsync(proxy));
-        RefreshGeoIpCommand = new RelayCommand(async () => await ResolveGeoIpAsync(forceRefresh: true));
+        RefreshGeoIpCommand = new RelayCommand(async () =>
+        {
+            GeoIpService.InvalidateSettlement();
+            await ResolveGeoIpAsync(forceRefresh: true);
+        });
         ToggleThemeCommand = new RelayCommand(() => SelectedTheme = SelectedTheme.Equals("Light", StringComparison.OrdinalIgnoreCase) ? "Dark" : "Light");
         DisconnectProxyCommand = new RelayCommand(DisconnectCurrentProxy);
         ToggleAutoRotateCommand = new RelayCommand(() => AutoRotateEnabled = !AutoRotateEnabled);
@@ -410,13 +415,20 @@ public class MainViewModel : INotifyPropertyChanged
                 if (proxy != null)
                 {
                     ActiveProxyDisplay = $"{proxy.Endpoint} ({proxy.CountryCode}) {proxy.FlagEmoji}";
-                    await ResolveGeoIpAsync(forceRefresh: true, proxy: proxy);
                     RotationCountdownText = $"Next rotation in {FormatRemainingTime(_rotatingRouter.SecondsUntilNextRotation)}";
+                    // Only re-detect identity if not already settled on this exact proxy
+                    if (!GeoIpService.IsSettledOn(proxy))
+                    {
+                        GeoIpService.InvalidateSettlement();
+                        await ResolveGeoIpAsync(forceRefresh: true, proxy: proxy);
+                    }
                 }
                 else
                 {
                     ActiveProxyDisplay = "None Selected / Available";
                     RotationCountdownText = "⏳ Waiting for live proxy connection...";
+                    GeoIpService.InvalidateSettlement();
+                    await ResolveGeoIpAsync(forceRefresh: true, proxy: null);
                 }
             });
         };
@@ -1403,6 +1415,7 @@ public class MainViewModel : INotifyPropertyChanged
         ActiveProxyDisplay = "None (Direct Multi-WAN Active)";
         RotationCountdownText = "Direct Multi-WAN (Adapters Combined, No Proxy)";
         HarvestStatusText = "Disconnected from proxy server. Routing directly through combined network adapters.";
+        GeoIpService.InvalidateSettlement();
         _ = ResolveGeoIpAsync(forceRefresh: true);
     }
 
@@ -2151,13 +2164,19 @@ public class MainViewModel : INotifyPropertyChanged
             HarvestStatusText = $"Successfully connected & verified internet access via {live.Endpoint} ({live.CountryCode} {live.FlagEmoji})";
             RotationCountdownText = $"Next rotation in {FormatRemainingTime(_rotatingRouter.SecondsUntilNextRotation)}";
             RouteBondedTrafficThroughRotator = true;
-            await ResolveGeoIpAsync(forceRefresh: true, proxy: live);
+            if (!GeoIpService.IsSettledOn(live))
+            {
+                GeoIpService.InvalidateSettlement();
+                await ResolveGeoIpAsync(forceRefresh: true, proxy: live);
+            }
         }
         else
         {
             ActiveProxyDisplay = "Connection failed / No internet access";
             HarvestStatusText = $"Failed to establish internet-accessible proxy connection to {targetDesc} (10s threshold).";
             RotationCountdownText = "⏳ Waiting for live proxy connection...";
+            GeoIpService.InvalidateSettlement();
+            await ResolveGeoIpAsync(forceRefresh: true, proxy: null);
         }
     }
 
@@ -2201,6 +2220,12 @@ public class MainViewModel : INotifyPropertyChanged
                     OnPropertyChanged(nameof(CurrentFlagEmoji));
                     return;
                 }
+            }
+
+            // If identity has already settled post-rotation/connection on this active proxy, halt any further detection
+            if (!forceRefresh && GeoIpService.IsSettledOn(proxy))
+            {
+                return;
             }
 
             var loc = await GeoIpService.ResolveCurrentLocationAsync(Adapters, proxy: proxy, forceRefresh: forceRefresh);

@@ -13,8 +13,9 @@ public class Program
         if (args.Any(a => a.Equals("--version", StringComparison.OrdinalIgnoreCase) || a.Equals("-v", StringComparison.OrdinalIgnoreCase)))
         {
             var ver = typeof(Program).Assembly.GetName().Version;
-            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.4";
-            Console.WriteLine($"CombiSpeed {verStr} (Build 31) - Linux Edition");
+            string verStr = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v2.2.14";
+            int buildNum = ver != null && ver.Revision >= 0 ? ver.Revision : 41;
+            Console.WriteLine($"CombiSpeed {verStr} (Build {buildNum}) - Linux Edition");
             Console.WriteLine("Multi-WAN Channel Bonding & Dynamic Bandwidth QoS Shaper");
             Console.WriteLine("Platform: Linux x64/arm64 (.NET 8.0)");
             return;
@@ -236,10 +237,22 @@ public class Program
                     if (unverified != null) throw new Exception("SelectUpstreamProxy must return null when not live connected under TimeBasedInterval!");
 
                     // Safe GeoIP Shield verification
-                    var offlineP = new HarvestedProxyModel { Host = "192.0.2.254", Port = 9999, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
+                    var offlineP = new HarvestedProxyModel { Host = "127.0.0.1", Port = 19998, Protocol = ProxyProtocol.Http, CountryCode = "FR" };
                     var mockNics = new List<NetworkAdapterModel> { new NetworkAdapterModel { Id = "test-nic", IpAddress = "127.0.0.1", IsEnabled = true } };
-                    var geoShield = LinuxGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP).GetAwaiter().GetResult();
-                    if (geoShield.InternetIp != "192.0.2.254") throw new Exception("LinuxGeoIpService leaked IP or failed to use proxy properties on timeout!");
+                    using var quickCts = new CancellationTokenSource(1500);
+                    var geoShield = LinuxGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP, token: quickCts.Token).GetAwaiter().GetResult();
+                    if (geoShield.InternetIp != "127.0.0.1") throw new Exception("LinuxGeoIpService leaked IP or failed to use proxy properties on timeout!");
+
+                    // Test Network Identity Settlement:
+                    if (!LinuxGeoIpService.IsSettledOn(offlineP))
+                        throw new Exception("LinuxGeoIpService failed to mark identity as settled on connected proxy!");
+                    var settledGeo2 = LinuxGeoIpService.ResolveCurrentLocationAsync(mockNics, offlineP, forceRefresh: false).GetAwaiter().GetResult();
+                    if (!object.ReferenceEquals(geoShield, settledGeo2))
+                        throw new Exception("LinuxGeoIpService failed to return settled identity without re-querying!");
+                    LinuxGeoIpService.InvalidateSettlement();
+                    if (LinuxGeoIpService.IsSettledOn(offlineP))
+                        throw new Exception("LinuxGeoIpService.InvalidateSettlement failed to reset state!");
+                    Console.WriteLine("[PASS] Linux Network Identity post-rotation settlement and zero subsequent re-query invariant verified.");
                     Console.WriteLine("[PASS] Linux Forced Connection on Rotation & Zero IP Leakage Guarantee verified.");
                 }
 
