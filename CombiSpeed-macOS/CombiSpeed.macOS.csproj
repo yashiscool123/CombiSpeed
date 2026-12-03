@@ -5,11 +5,27 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>2.2.14</Version>
-    <AssemblyVersion>2.2.14.41</AssemblyVersion>
-    <FileVersion>2.2.14.41</FileVersion>
+    <Version>2.2.15</Version>
+    <AssemblyVersion>2.2.15.42</AssemblyVersion>
+    <FileVersion>2.2.15.42</FileVersion>
     <Product>CombiSpeed Multi-WAN Bandwidth Aggregator for macOS</Product>
     <Company>CombiSpeed</Company>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <DebuggerSupport>false</DebuggerSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
   </PropertyGroup>
 
 </Project>

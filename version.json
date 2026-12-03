@@ -1,9 +1,9 @@
 {
   "$schema": "./version.schema.json",
-  "version": "2.2.14",
-  "versionCode": 41,
-  "releaseName": "CombiSpeed v2.2.14 - Event-Driven Network Identity Settlement Release",
+  "version": "2.2.15",
+  "versionCode": 42,
+  "releaseName": "CombiSpeed v2.2.15 - Binary Footprint & Package Size Optimization Release",
   "minWindowsVersion": "10.0.17763.0",
   "dotnetVersion": "8.0",
-  "releaseDate": "2026-12-02"
+  "releaseDate": "2026-12-03"
 }

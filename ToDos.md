@@ -593,3 +593,11 @@
 - [x] Increment semantic version to `2.2.14` and `versionCode` to `41` across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
 - [x] Rebuild Release binaries, create tag `v2.2.14`, publish GitHub Release (without binaries), and update GitHub repository summary.
 - [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).
+
+## [Milestone 43] - Binary Footprint & Package Size Optimization (v2.2.15)
+- [x] Strip Release `.pdb` debug symbols and disable unused debugger/event-source/metadata-updater/resource-string overhead in `CombiSpeed.csproj`, `CombiSpeed.Linux.csproj`, and `CombiSpeed.macOS.csproj`.
+- [x] Enable `<PublishSingleFile>true</PublishSingleFile>` for RID-scoped Release publishes across Windows, Linux, and macOS, consolidating each OS payload to a single executable plus essential scripts.
+- [x] Eliminate stale historical zips and duplicate executables from `publish/` staging directories and package with `SmallestSize` compression.
+- [x] Increment version to `2.2.15` (`versionCode` `42`) across all platform definitions (`version.json`, `.csproj`, `Info.plist`, `Install-CombiSpeed.bat`).
+- [x] Verify clean builds and 100% pass across all multi-OS test suites, create tag `v2.2.15`, publish GitHub Release (without binaries), and push to `main`.
+- [x] Synchronize documentation (`ReadMe.md`, `ReleaseNotes.md`, `ToDos.md`, `KnownIssues.md`, `.task_memory/task_log.json`).

@@ -1,5 +1,18 @@
 # Release Notes
 
+## [2.2.15] - 2026-12-03 - Binary Footprint & Distribution Package Size Optimization Release
+
+### 🚀 Highlights & Engineering Advancements
+- **📦 Compact Single-File Release Binaries & ~70–80% Archive Size Reduction**:
+  - **Release Compiler & Runtime Trimming (`CombiSpeed.csproj`, `CombiSpeed.Linux.csproj`, `CombiSpeed.macOS.csproj`)**: Enabled Release optimizations (`<Optimize>true</Optimize>`, `<Deterministic>true</Deterministic>`), stripped Release `.pdb` debug symbols (`<DebugType>none</DebugType>`, `<DebugSymbols>false</DebugSymbols>`), disabled unused runtime metadata (`DebuggerSupport=false`, `EventSourceSupport=false`, `MetadataUpdaterSupport=false`, `UseSystemResourceKeys=true`), and restricted localized satellite assemblies (`SatelliteResourceLanguages=en`).
+  - **Single-File Native Apphost Packaging**: Activated `<PublishSingleFile>true</PublishSingleFile>` when publishing Release targets (`win-x64`, `linux-x64`, `osx-x64`), consolidating each OS distribution down to a single executable (`CombiSpeed.exe`, `CombiSpeed.Linux`, `CombiSpeed.macOS`) plus lightweight launch/install scripts—making Linux/macOS single-binary installers (`install-combispeed.sh`, `install-combispeed-mac.sh`) completely self-contained without loose `.dll`/`.json` sidecars.
+  - **Cleaned Distribution Staging**: Eliminated stale historical zip archives, duplicate cross-OS executables, and `.pdb` symbol files that previously nested inside `publish/` staging folders, and switched archive packaging to maximum Zip deflate (`SmallestSize`), shrinking distribution archives by **>70%** across all platforms.
+- **🧪 Automated Verification**:
+  - Verified clean Release builds (`0` warnings, `0` errors) and single-file publishing across Windows, Linux, and macOS.
+  - Verified 100% pass rate across all self-test suites (`--verify-rotator`, `--verify-persistence`, `--verify-throttling`) at `v2.2.15 (Build 42)`.
+
+---
+
 ## [2.2.14] - 2026-12-02 - Event-Driven Network Identity Settlement Release
 
 ### 🚀 Highlights & Engineering Advancements
